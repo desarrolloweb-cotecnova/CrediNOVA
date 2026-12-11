@@ -27,7 +27,10 @@ export type ContractType = 'Indefinido' | 'Fijo' | 'Prestación de servicios';
 
 export type Shift = 'Diurna' | 'Nocturna' | 'Sabatina';
 
-export type CreditPlan = '50/50' | '20/80';
+export type CreditPlan = '50/50' | '20/80' | 'especial';
+
+/** Estado de aprobación del Plan Especial (uso interno) */
+export type SpecialPlanStatus = 'pendiente_rector' | 'aprobado_rector' | 'rechazado_rector';
 
 export type UserRole = 'admin' | 'gestor' | 'rector';
 
@@ -286,6 +289,16 @@ export interface Application {
   // Solicitud de eliminación por gestor (pendiente de aprobación admin/rector)
   deletionRequestedAt?: string | null;
   deletionRequestedBy?: string | null;
+
+  // Plan Especial (uso interno: Administrador asigna, Rector aprueba)
+  hasRectorPending?: boolean;
+  specialPlanStatus?: SpecialPlanStatus | null;
+  specialPlanJustification?: string | null;
+  specialPlanRequestedBy?: string | null;
+  specialPlanRequestedAt?: string | null;
+  specialPlanReviewedBy?: string | null;
+  specialPlanReviewedAt?: string | null;
+  specialPlanReviewNotes?: string | null;
 
   createdAt: string;
   updatedAt: string;

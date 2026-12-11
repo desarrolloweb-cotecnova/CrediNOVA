@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { getFinancedAmount } from '@/lib/creditPlan';
 import type { 
   Application, 
   NewApplicationForm, 
@@ -523,7 +524,7 @@ function dbToApplication(data: Record<string, unknown>): Application {
     creditStudyReceiptNumber: data.credit_study_receipt_number as string,
     creditStudyPaymentDate: data.credit_study_payment_date as string,
     creditStudyAmount: data.credit_study_amount as number,
-    creditPlan: data.credit_plan as '50/50' | '20/80',
+    creditPlan: data.credit_plan as import('@/types/application').CreditPlan,
     semesterValue: data.semester_value as number,
     initialPayment: data.initial_payment as number | undefined,
     numberOfInstallments: data.number_of_installments as number | undefined,
@@ -549,6 +550,14 @@ function dbToApplication(data: Record<string, unknown>): Application {
     amortizationSchedule: data.amortization_schedule as import('@/types/application').AmortizationRow[] | undefined,
     deletionRequestedAt: data.deletion_requested_at as string | null | undefined,
     deletionRequestedBy: data.deletion_requested_by as string | null | undefined,
+    hasRectorPending: data.has_rector_pending as boolean | undefined,
+    specialPlanStatus: data.special_plan_status as import('@/types/application').SpecialPlanStatus | null | undefined,
+    specialPlanJustification: data.special_plan_justification as string | null | undefined,
+    specialPlanRequestedBy: data.special_plan_requested_by as string | null | undefined,
+    specialPlanRequestedAt: data.special_plan_requested_at as string | null | undefined,
+    specialPlanReviewedBy: data.special_plan_reviewed_by as string | null | undefined,
+    specialPlanReviewedAt: data.special_plan_reviewed_at as string | null | undefined,
+    specialPlanReviewNotes: data.special_plan_review_notes as string | null | undefined,
     createdAt: data.created_at as string,
     updatedAt: data.updated_at as string,
   };
@@ -952,7 +961,8 @@ export async function updateApplicationData(
 
     if (error) {
       console.error('[updateApplicationData] Error:', error);
-      return { success: false, error: 'Error al actualizar el campo' };
+      // P0001 = mensaje de negocio lanzado por un trigger (p. ej. reglas del Plan Especial)
+      return { success: false, error: error.code === 'P0001' ? error.message : 'Error al actualizar el campo' };
     }
 
     return { success: true };
@@ -961,6 +971,96 @@ export async function updateApplicationData(
     return { success: false, error: 'Error al actualizar el campo' };
   }
 }
+/** Extrae el mensaje legible de un error de Postgres/PostgREST. */
+function rpcErrorMessage(error: { message?: string } | null, fallback: string): string {
+  return error?.message?.trim() || fallback;
+}
+
+/**
+ * Asigna (o modifica) el Plan Especial de una solicitud.
+ * - Administrador → queda "pendiente aprobación Rector".
+ * - Rector        → queda aprobado de inmediato.
+ * La tabla de amortización se borra para diligenciarla de nuevo.
+ */
+export async function applySpecialPlan(
+  applicationId: string,
+  params: {
+    semesterValue: number;
+    initialPayment: number;
+    numberOfInstallments: number;
+    financedAmount: number;
+    paymentDayOfMonth: number | null;
+    justification: string;
+  }
+): Promise<{ success: boolean; status?: string; error?: string }> {
+  const { data, error } = await supabase.rpc('apply_special_plan', {
+    p_application_id: applicationId,
+    p_semester_value: params.semesterValue,
+    p_initial_payment: params.initialPayment,
+    p_number_of_installments: params.numberOfInstallments,
+    p_financed_amount: params.financedAmount,
+    p_payment_day_of_month: params.paymentDayOfMonth,
+    p_justification: params.justification,
+  });
+  if (error) {
+    console.error('[applySpecialPlan] Error:', error);
+    return { success: false, error: rpcErrorMessage(error, 'Error al asignar el Plan Especial') };
+  }
+  return { success: true, status: data as string };
+}
+
+/** El Rector aprueba o rechaza el Plan Especial (al rechazar se restaura el plan anterior). */
+export async function reviewSpecialPlan(
+  applicationId: string,
+  approve: boolean,
+  notes: string
+): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc('review_special_plan', {
+    p_application_id: applicationId,
+    p_approve: approve,
+    p_notes: notes || null,
+  });
+  if (error) {
+    console.error('[reviewSpecialPlan] Error:', error);
+    return { success: false, error: rpcErrorMessage(error, 'Error al revisar el Plan Especial') };
+  }
+  return { success: true };
+}
+
+export interface ApplicationChange {
+  id: string;
+  fieldName: string;
+  oldValue: string | null;
+  newValue: string | null;
+  changedByEmail: string | null;
+  changedByRole: string | null;
+  changedAt: string;
+}
+
+/** Registro de auditoría: cada campo modificado por un usuario interno. */
+export async function getApplicationChangeLog(
+  applicationId: string
+): Promise<ApplicationChange[]> {
+  const { data, error } = await supabase
+    .from('application_change_log')
+    .select('id, field_name, old_value, new_value, changed_by_email, changed_by_role, changed_at')
+    .eq('application_id', applicationId)
+    .order('changed_at', { ascending: false });
+  if (error) {
+    console.error('[getApplicationChangeLog] Error:', error);
+    return [];
+  }
+  return (data ?? []).map((r) => ({
+    id: r.id as string,
+    fieldName: r.field_name as string,
+    oldValue: r.old_value as string | null,
+    newValue: r.new_value as string | null,
+    changedByEmail: r.changed_by_email as string | null,
+    changedByRole: r.changed_by_role as string | null,
+    changedAt: r.changed_at as string,
+  }));
+}
+
 export async function deleteApplication(
   applicationId: string
 ): Promise<{ success: boolean; error?: string }> {
@@ -1120,7 +1220,12 @@ export async function getApplicationsForReport(
       creditPlan: d.credit_plan as string,
       semesterValue: d.semester_value as number,
       initialPayment: d.initial_payment as number | null,
-      financedAmount: d.financed_amount as number | null,
+      financedAmount: getFinancedAmount({
+        creditPlan: d.credit_plan as string,
+        semesterValue: d.semester_value as number | null,
+        initialPayment: d.initial_payment as number | null,
+        financedAmount: d.financed_amount as number | null,
+      }) ?? null,
       numberOfInstallments: d.number_of_installments as number | null,
       status: d.status as string,
       createdAt: d.created_at as string,

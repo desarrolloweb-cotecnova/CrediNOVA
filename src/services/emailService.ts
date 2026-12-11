@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import type { Application } from '@/types/application';
+import { getFinancedAmount } from '@/lib/creditPlan';
 
 // ── Tipos ──────────────────────────────────────────────────────────────────────
 export type EmailEvent =
@@ -176,10 +177,11 @@ export async function notifyStatusChange(
     applicationCode: application.applicationCode,
     studentName: application.studentFullName,
     program: application.studentProgram,
-    creditPlan: application.creditPlan,
+    // La plantilla antepone "Plan " → "Plan 50/50" / "Plan Especial"
+    creditPlan: application.creditPlan === 'especial' ? 'Especial' : application.creditPlan,
     semesterValue: application.semesterValue,
     initialPayment: application.initialPayment,
-    financedAmount: application.financedAmount,
+    financedAmount: getFinancedAmount(application),
     numberOfInstallments: application.numberOfInstallments,
     rejectionReason: application.rejectionReason,
   };
