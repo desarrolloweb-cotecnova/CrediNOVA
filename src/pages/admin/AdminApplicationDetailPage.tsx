@@ -243,6 +243,25 @@ export default function AdminApplicationDetailPage() {
     // Se recalcula si cambia el número de cuotas o la tabla guardada (p. ej. al editar el plan)
   }, [application?.id, application?.numberOfInstallments, JSON.stringify(application?.amortizationSchedule ?? null)]);
 
+  // Solicitudes que quedaron atascadas: todas las secciones verificadas y la
+  // amortización guardada, pero el estado no avanzó (p. ej. se guardó la
+  // amortización después de verificar). Se evalúa una sola vez al abrirlas.
+  const [autoEvaluatedId, setAutoEvaluatedId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!application || !id || autoEvaluatedId === id) return;
+    if (!['en_revision', 'requiere_ajustes'].includes(application.status)) return;
+    if (verifications.length === 0 || !checkAllVerificationsMet(verifications)) return;
+    if (application.specialPlanStatus === 'pendiente_rector') return;
+    const saved = application.amortizationSchedule ?? [];
+    const needsAmortization = (application.numberOfInstallments ?? 0) > 0;
+    const savedComplete = !needsAmortization || (
+      saved.length > 0 && saved.every(r => r.dueDate && r.amount > 0)
+    );
+    if (!savedComplete) return;
+    setAutoEvaluatedId(id);
+    evaluateAutoStatus(verifications, saved);
+  }, [application, verifications, id, autoEvaluatedId]);
+
   async function checkUserRole() {
     try {
       // Usar el perfil guardado en localStorage (sincrónico, sin llamada extra a BD)
@@ -348,7 +367,10 @@ export default function AdminApplicationDetailPage() {
    *  - Alguna no_cumple → requiere_ajustes
    *  - Alguna requiere_aprobacion_rector (sin no_cumple) → queda en en_revision (pendiente rector)
    */
-  async function evaluateAutoStatus(updatedVerifications: ApplicationVerification[]) {
+  async function evaluateAutoStatus(
+    updatedVerifications: ApplicationVerification[],
+    rows: AmortizationRow[] = amortizationRows
+  ) {
     if (!application || !id) return;
     const current = application.status;
     if (current !== 'en_revision' && current !== 'requiere_ajustes') return;
@@ -362,8 +384,8 @@ export default function AdminApplicationDetailPage() {
     // Verificar que la amortización esté completa cuando numberOfInstallments > 0
     const needsAmortization = (application.numberOfInstallments ?? 0) > 0;
     const amortizationDone  = !needsAmortization || (
-      amortizationRows.length > 0 &&
-      amortizationRows.every(r => r.dueDate && r.amount > 0)
+      rows.length > 0 &&
+      rows.every(r => r.dueDate && r.amount > 0)
     );
 
     // Actualizar columna has_rector_pending en applications
@@ -402,6 +424,9 @@ export default function AdminApplicationDetailPage() {
         } else if (newStatus === 'requiere_ajustes') {
           toast.warning('⚠️ Sección no cumple — Estado actualizado a Requiere Ajustes');
         }
+      } else {
+        // Antes este error se perdía en silencio y la solicitud quedaba atascada
+        toast.error(`No se pudo actualizar el estado automáticamente: ${result.error}`);
       }
     }
   }
@@ -464,6 +489,11 @@ export default function AdminApplicationDetailPage() {
         toast.success('Tabla de amortización guardada correctamente');
         await loadApplication(id);
         loadChangeLog(id);
+        // Si las secciones ya estaban verificadas, la solicitud debe avanzar ahora
+        const { data: currentVerifications } = await getVerifications(id);
+        if (currentVerifications) {
+          await evaluateAutoStatus(currentVerifications, amortizationRows);
+        }
       } else {
         toast.error(result.error || 'Error al guardar la amortización');
       }
@@ -2865,6 +2895,18 @@ function VerificationPanel({
 }: VerificationPanelProps) {
   const [isEditing, setIsEditing] = useState(verification === null);
   const [showConfirm, setShowConfirm] = useState(false);
+  /** Nota guardada antes de empezar a editar (para poder cancelar) */
+  const [notesBeforeEdit, setNotesBeforeEdit] = useState('');
+
+  function startEditing() {
+    setNotesBeforeEdit(notes);
+    setIsEditing(true);
+  }
+
+  function cancelEditing() {
+    onNotesChange(notesBeforeEdit);
+    setIsEditing(false);
+  }
 
   useEffect(() => {
     if (verification !== null) {
@@ -2950,21 +2992,34 @@ function VerificationPanel({
         {!disabled && (
           <div className="flex items-center gap-2 flex-wrap">
             {/* Rector actúa sobre secciones marcadas como requiere_aprobacion_rector */}
-            {rectorCanAct && !isEditing ? (
-              <Button type="button" size="sm" onClick={() => setShowConfirm(true)}>
-                <Shield className="w-4 h-4 mr-2" />
-                Dar Resolución
-              </Button>
-            ) : isEditing ? (
-              <Button type="button" size="sm" onClick={handleGuardar}>
-                <Save className="w-4 h-4 mr-2" />
-                Guardar
-              </Button>
+            {isEditing ? (
+              <>
+                <Button type="button" size="sm" onClick={handleGuardar}>
+                  <Save className="w-4 h-4 mr-2" />
+                  Guardar
+                </Button>
+                {/* Cancelar solo si ya había una verificación guardada */}
+                {verification && (
+                  <Button type="button" size="sm" variant="ghost" onClick={cancelEditing}>
+                    Cancelar
+                  </Button>
+                )}
+              </>
             ) : (
-              /* Solo gestores no-rector pueden editar para cambiar su resultado */
-              (!isRector && (<Button type="button" size="sm" variant="outline" onClick={() => setIsEditing(true)}>
-                <Pencil className="w-4 h-4 mr-2" />Editar
-                                </Button>))
+              <>
+                {/* Rector actúa sobre secciones marcadas como requiere_aprobacion_rector */}
+                {rectorCanAct && (
+                  <Button type="button" size="sm" onClick={() => setShowConfirm(true)}>
+                    <Shield className="w-4 h-4 mr-2" />
+                    Dar Resolución
+                  </Button>
+                )}
+                {/* Cualquier rol puede volver a editar la nota y el resultado */}
+                <Button type="button" size="sm" variant="outline" onClick={startEditing}>
+                  <Pencil className="w-4 h-4 mr-2" />
+                  Editar
+                </Button>
+              </>
             )}
           </div>
         )}
