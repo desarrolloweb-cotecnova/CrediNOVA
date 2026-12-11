@@ -424,6 +424,9 @@ export default function AdminApplicationDetailPage() {
         } else if (newStatus === 'requiere_ajustes') {
           toast.warning('⚠️ Sección no cumple — Estado actualizado a Requiere Ajustes');
         }
+      } else {
+        // Antes este error se perdía en silencio y la solicitud quedaba atascada
+        toast.error(`No se pudo actualizar el estado automáticamente: ${result.error}`);
       }
     }
   }

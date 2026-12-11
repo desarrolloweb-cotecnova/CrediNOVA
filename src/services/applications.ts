@@ -446,7 +446,7 @@ export async function updateApplicationStatus(
     
     if (error) {
       console.error('Error al actualizar estado:', error);
-      return { success: false, error: 'Error al actualizar el estado' };
+      return { success: false, error: error.code === 'P0001' ? error.message : `Error al actualizar el estado: ${error.message}` };
     }
     
     return { success: true };
