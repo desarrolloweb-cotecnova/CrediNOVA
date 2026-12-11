@@ -9,6 +9,7 @@ import { Loader2, CheckCircle, Clock, AlertCircle, FileText, Download, Mail, Pri
 import { toast } from 'sonner';
 import { getApplicationByCodeAndDocument } from '@/services/applications';
 import type { Application } from '@/types/application';
+import { creditPlanLabel, getFinancedAmount } from '@/lib/creditPlan';
 
 const STATUS_CONFIG = {
   en_revision: { label: 'En Revisión', color: 'bg-blue-500', icon: Clock },
@@ -258,7 +259,7 @@ export default function ApplicationViewPage() {
                   <div className="bg-green-50 border border-green-200 p-4 rounded-md">
                     <h4 className="font-semibold mb-2 text-balance">¡Felicitaciones! Su crédito educativo ha sido aprobado</h4>
                     <p className="text-sm text-pretty">
-                      Plan aprobado: <strong>{application.creditPlan}</strong>
+                      Plan aprobado: <strong>{creditPlanLabel(application.creditPlan)}</strong>
                     </p>
                   </div>
 
@@ -904,7 +905,7 @@ export default function ApplicationViewPage() {
               <div className="grid md:grid-cols-2 gap-x-8 gap-y-4">
                 <div>
                   <dt className="text-sm text-muted-foreground mb-1">Plan</dt>
-                  <dd className="font-medium">{application.creditPlan || 'N/A'}</dd>
+                  <dd className="font-medium">{creditPlanLabel(application.creditPlan)}</dd>
                 </div>
                 <div>
                   <dt className="text-sm text-muted-foreground mb-1">Valor del Semestre</dt>
@@ -917,7 +918,7 @@ export default function ApplicationViewPage() {
                 <div>
                   <dt className="text-sm text-muted-foreground mb-1">Cuota Inicial</dt>
                   <dd className="font-medium">
-                    {application.initialPayment 
+                    {application.initialPayment != null
                       ? `$${Number(application.initialPayment).toLocaleString('es-CO')}`
                       : 'N/A'}
                   </dd>
@@ -925,8 +926,8 @@ export default function ApplicationViewPage() {
                 <div>
                   <dt className="text-sm text-muted-foreground mb-1">Saldo a Financiar</dt>
                   <dd className="font-medium">
-                    {application.financedAmount 
-                      ? `$${Number(application.financedAmount).toLocaleString('es-CO')}`
+                    {getFinancedAmount(application) != null
+                      ? `$${Number(getFinancedAmount(application)).toLocaleString('es-CO')}`
                       : 'N/A'}
                   </dd>
                 </div>

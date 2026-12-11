@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { getApplicationsForReport, type ReportFilters, type ReportRow } from '@/services/applications';
 import { formatCurrency } from '@/lib/utils';
+import { creditPlanLabel } from '@/lib/creditPlan';
 
 // ── Constantes ──────────────────────────────────────────────────────────
 
@@ -45,6 +46,7 @@ const ALL_STATUSES: { value: string; label: string }[] = [
 const ALL_PLANS: { value: string; label: string }[] = [
   { value: '50/50', label: 'Plan 50/50' },
   { value: '20/80', label: 'Plan 20/80' },
+  { value: 'especial', label: 'Plan Especial' },
 ];
 
 const STATUS_COLORS: Record<string, string> = {
@@ -158,7 +160,7 @@ export default function AdminReportsPage() {
       Teléfono: r.studentPhone,
       Programa: r.studentProgram,
       Semestre: r.studentSemester,
-      Plan: r.creditPlan,
+      Plan: creditPlanLabel(r.creditPlan),
       'Valor Semestre': r.semesterValue,
       'Cuota Inicial': r.initialPayment ?? '',
       'Monto Financiado': r.financedAmount ?? '',
@@ -346,8 +348,12 @@ export default function AdminReportsPage() {
                 </Card>
                 <Card>
                   <CardContent className="pt-5 pb-4">
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide">Plan 50/50</p>
-                    <p className="text-2xl font-semibold mt-1">{rows.filter((r) => r.creditPlan === '50/50').length}</p>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide">Por plan</p>
+                    <p className="text-sm font-medium mt-1 space-x-3">
+                      <span>50/50: <strong>{rows.filter((r) => r.creditPlan === '50/50').length}</strong></span>
+                      <span>20/80: <strong>{rows.filter((r) => r.creditPlan === '20/80').length}</strong></span>
+                      <span>Especial: <strong>{rows.filter((r) => r.creditPlan === 'especial').length}</strong></span>
+                    </p>
                   </CardContent>
                 </Card>
                 <Card>
@@ -427,7 +433,7 @@ export default function AdminReportsPage() {
                             <TableCell className="whitespace-nowrap text-sm max-w-[160px] truncate" title={row.studentProgram}>{row.studentProgram}</TableCell>
                             <TableCell className="whitespace-nowrap text-sm">{row.studentSemester}</TableCell>
                             <TableCell className="whitespace-nowrap">
-                              <Badge variant="outline" className="text-xs">{row.creditPlan}</Badge>
+                              <Badge variant="outline" className="text-xs">{creditPlanLabel(row.creditPlan)}</Badge>
                             </TableCell>
                             <TableCell className="whitespace-nowrap text-right text-sm">{formatCurrency(row.semesterValue)}</TableCell>
                             <TableCell className="whitespace-nowrap text-right text-sm">
@@ -514,7 +520,7 @@ export default function AdminReportsPage() {
                 <td>{row.studentDocumentNumber}</td>
                 <td style={{ maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.studentProgram}</td>
                 <td style={{ textAlign: 'center' }}>{row.studentSemester}</td>
-                <td style={{ textAlign: 'center' }}>{row.creditPlan}</td>
+                <td style={{ textAlign: 'center' }}>{creditPlanLabel(row.creditPlan)}</td>
                 <td style={{ textAlign: 'right' }}>{formatCurrency(row.semesterValue)}</td>
                 <td style={{ textAlign: 'right' }}>{row.initialPayment ? formatCurrency(row.initialPayment) : '—'}</td>
                 <td style={{ textAlign: 'right' }}>{row.financedAmount ? formatCurrency(row.financedAmount) : '—'}</td>

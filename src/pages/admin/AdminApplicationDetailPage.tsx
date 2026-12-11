@@ -10,10 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ArrowLeft, Loader2, CheckCircle, XCircle, AlertCircle, FileText, Ban, Shield, Download, Link as LinkIcon, GraduationCap, Pencil, Save, Copy, ClipboardCheck, FileSpreadsheet, Bell, Trash2, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle, XCircle, AlertCircle, FileText, Ban, Shield, Download, Link as LinkIcon, GraduationCap, Pencil, Save, Copy, ClipboardCheck, FileSpreadsheet, Bell, Trash2, ShieldAlert, Sparkles, History } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '@/components/layouts/AdminLayout';
-import { getApplicationById, updateApplicationStatus, cancelApplication, saveZapSignLink, saveZapSignSendLink, saveAmortization, deleteApplication, updateApplicationData, requestDeletion, rejectDeletion } from '@/services/applications';
+import { getApplicationById, updateApplicationStatus, cancelApplication, saveZapSignLink, saveZapSignSendLink, saveAmortization, deleteApplication, updateApplicationData, requestDeletion, rejectDeletion, applySpecialPlan, reviewSpecialPlan, getApplicationChangeLog, type ApplicationChange } from '@/services/applications';
 import { getAllUsers } from '@/services/users';
 import { notifyStatusChange, notifyRectorRequired } from '@/services/emailService';
 import { formatCurrency } from '@/lib/utils';
@@ -34,6 +34,9 @@ import { supabase } from '@/lib/supabase';
 import * as XLSX from 'xlsx';
 import type { Application, AmortizationRow } from '@/types/application';
 import { EditableField } from '@/components/admin/EditableField';
+import { PlanEditorDialog, type PlanEditorValues } from '@/components/admin/PlanEditorDialog';
+import { creditPlanLabel, getFinancedAmount, SPECIAL_PLAN_STATUS_LABELS } from '@/lib/creditPlan';
+import { fieldLabel } from '@/lib/applicationFieldLabels';
 
 import { formatDateShort, formatDateTime, formatDateLong } from '@/lib/date';
 
@@ -143,6 +146,12 @@ export default function AdminApplicationDetailPage() {
   const [showRequestDeletionDialog, setShowRequestDeletionDialog] = useState(false);
   const [isRequestingDeletion, setIsRequestingDeletion] = useState(false);
   const [isRejectingDeletion, setIsRejectingDeletion] = useState(false);
+  /** Rol real del usuario (admin y rector comparten permisos, salvo la aprobación del Plan Especial) */
+  const [userRole, setUserRole] = useState<string>('');
+  const [showPlanEditor, setShowPlanEditor] = useState(false);
+  const [specialReviewNotes, setSpecialReviewNotes] = useState('');
+  const [isReviewingSpecial, setIsReviewingSpecial] = useState(false);
+  const [changeLog, setChangeLog] = useState<ApplicationChange[]>([]);
   /** Columnas editadas por el gestor en esta sesión (persistido en el padre para sobrevivir re-renders) */
   const [modifiedFields, setModifiedFields] = useState<Set<string>>(new Set());
 
@@ -195,6 +204,7 @@ export default function AdminApplicationDetailPage() {
       loadApplication(id);
       loadVerifications(id);
       loadStatusHistory(id);
+      loadChangeLog(id);
     }
     checkUserRole();
   }, [id]);
@@ -230,7 +240,8 @@ export default function AdminApplicationDetailPage() {
         }))
       );
     }
-  }, [application?.id]);
+    // Se recalcula si cambia el número de cuotas o la tabla guardada (p. ej. al editar el plan)
+  }, [application?.id, application?.numberOfInstallments, JSON.stringify(application?.amortizationSchedule ?? null)]);
 
   async function checkUserRole() {
     try {
@@ -239,6 +250,7 @@ export default function AdminApplicationDetailPage() {
       const currentUser = getCurrentUserSync();
       if (currentUser) {
         setCurrentUserEmail(currentUser.email);
+        setUserRole(currentUser.role);
         // rector tiene los mismos privilegios que admin
         const isAdminOrRector = currentUser.role === 'admin' || currentUser.role === 'rector';
         setIsAdmin(isAdminOrRector);
@@ -284,6 +296,10 @@ export default function AdminApplicationDetailPage() {
     } catch (error) {
       console.error('Error in loadVerifications:', error);
     }
+  }
+
+  async function loadChangeLog(applicationId: string) {
+    setChangeLog(await getApplicationChangeLog(applicationId));
   }
 
   async function loadStatusHistory(applicationId: string) {
@@ -339,7 +355,9 @@ export default function AdminApplicationDetailPage() {
 
     const allMet      = checkAllVerificationsMet(updatedVerifications);
     const hasNonCompl = hasAnyNonCompliant(updatedVerifications);
-    const rectorPend  = hasRectorPending(updatedVerifications);
+    // Un Plan Especial pendiente también requiere la decisión del Rector
+    const specialPending = application.specialPlanStatus === 'pendiente_rector';
+    const rectorPend  = hasRectorPending(updatedVerifications) || specialPending;
 
     // Verificar que la amortización esté completa cuando numberOfInstallments > 0
     const needsAmortization = (application.numberOfInstallments ?? 0) > 0;
@@ -353,7 +371,10 @@ export default function AdminApplicationDetailPage() {
 
     let newStatus: string | null = null;
     if (allMet) {
-      if (amortizationDone) {
+      if (specialPending) {
+        toast.warning('⚠️ Todas las secciones verificadas, pero el Plan Especial está pendiente de aprobación del Rector.');
+        if (current !== 'en_revision') newStatus = 'en_revision';
+      } else if (amortizationDone) {
         newStatus = 'aprobado';
       } else {
         // Verificaciones completas pero amortización pendiente
@@ -442,6 +463,7 @@ export default function AdminApplicationDetailPage() {
       if (result.success) {
         toast.success('Tabla de amortización guardada correctamente');
         await loadApplication(id);
+        loadChangeLog(id);
       } else {
         toast.error(result.error || 'Error al guardar la amortización');
       }
@@ -581,9 +603,86 @@ export default function AdminApplicationDetailPage() {
       setModifiedFields((prev) => new Set(prev).add(column));
       toast.success('Campo actualizado');
       await loadApplication(id);
+      loadChangeLog(id);
     } else {
       toast.error(result.error || 'Error al actualizar el campo');
       throw new Error(result.error);
+    }
+  }
+
+  /** Guarda los cambios del editor de plan (Sección D). */
+  async function handleSavePlan(values: PlanEditorValues): Promise<boolean> {
+    if (!id || !application) return false;
+
+    if (values.creditPlan === 'especial') {
+      const result = await applySpecialPlan(id, {
+        semesterValue: values.semesterValue,
+        initialPayment: values.initialPayment,
+        numberOfInstallments: values.numberOfInstallments,
+        financedAmount: values.financedAmount,
+        paymentDayOfMonth: values.paymentDayOfMonth,
+        justification: values.justification,
+      });
+      if (!result.success) {
+        toast.error(result.error || 'Error al asignar el Plan Especial');
+        return false;
+      }
+      if (result.status === 'pendiente_rector') {
+        notifyRectorRequired({
+          applicationCode: application.applicationCode,
+          studentName: application.studentFullName,
+          program: application.studentProgram,
+          sectionLabel: 'Sección D – Plan Especial',
+          gestorNotes: values.justification,
+          applicationId: id,
+        });
+        toast.success('Plan Especial asignado. Queda pendiente de aprobación del Rector (se le envió un correo).');
+      } else {
+        toast.success('Plan Especial asignado y aprobado.');
+      }
+    } else {
+      const result = await updateApplicationData(id, {
+        credit_plan: values.creditPlan,
+        semester_value: values.semesterValue,
+        initial_payment: values.initialPayment,
+        number_of_installments: values.numberOfInstallments,
+        financed_amount: values.financedAmount,
+        payment_day_of_month: values.paymentDayOfMonth,
+        // La tabla de amortización se borra para diligenciarla de nuevo
+        amortization_schedule: null,
+      });
+      if (!result.success) {
+        toast.error(result.error || 'Error al actualizar el plan');
+        return false;
+      }
+      toast.success('Plan actualizado. Diligencie de nuevo la tabla de amortización.');
+    }
+
+    await Promise.all([loadApplication(id), loadStatusHistory(id), loadChangeLog(id)]);
+    return true;
+  }
+
+  /** El Rector aprueba o rechaza el Plan Especial. */
+  async function handleReviewSpecialPlan(approve: boolean) {
+    if (!id) return;
+    if (!approve && !specialReviewNotes.trim()) {
+      toast.error('Indique el motivo del rechazo');
+      return;
+    }
+    setIsReviewingSpecial(true);
+    try {
+      const result = await reviewSpecialPlan(id, approve, specialReviewNotes.trim());
+      if (!result.success) {
+        toast.error(result.error || 'Error al revisar el Plan Especial');
+        return;
+      }
+      toast.success(approve
+        ? 'Plan Especial aprobado'
+        : 'Plan Especial rechazado. Se restauró el plan anterior.');
+      setSpecialReviewNotes('');
+      await Promise.all([loadApplication(id), loadStatusHistory(id), loadChangeLog(id)]);
+    } finally {
+      setIsReviewingSpecial(false);
     }
   }
 
@@ -699,7 +798,7 @@ export default function AdminApplicationDetailPage() {
       'Ingresos_Deudor':             application.cosignerIncome ?? '',
 
       // Plan de Crédito
-      'Plan_Credito':       application.creditPlan,
+      'Plan_Credito':       creditPlanLabel(application.creditPlan),
       'Valor_Semestre':     application.semesterValue ?? '',
       'Cuota_Inicial':      application.initialPayment ?? '',
       'Saldo_Financiado':   financed,
@@ -769,10 +868,12 @@ export default function AdminApplicationDetailPage() {
   const showFirmasTab = ['aprobado', 'pendiente_firma', 'matricula_autorizada'].includes(application.status);
   const showMatriculaTab = application.status === 'matricula_autorizada';
   const isTerminal = ['rechazado', 'cancelado'].includes(application.status);
-  const financedAmount =
-    application.semesterValue != null && application.initialPayment != null
-      ? application.semesterValue - application.initialPayment
-      : application.financedAmount;
+  /** Administrador y Rector editan los datos solo mientras la solicitud está en revisión o requiere ajustes */
+  const canEditData = isAdmin && ['en_revision', 'requiere_ajustes'].includes(application.status);
+  const isRectorRole = userRole === 'rector';
+  const isSpecialPlan = application.creditPlan === 'especial';
+  const specialPending = isSpecialPlan && application.specialPlanStatus === 'pendiente_rector';
+  const financedAmount = getFinancedAmount(application);
 
   return (
     <AdminLayout>
@@ -1072,7 +1173,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_full_name', v)}
                         isModified={modifiedFields.has('student_full_name')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Tipo de Documento"
@@ -1086,7 +1187,7 @@ export default function AdminApplicationDetailPage() {
                         ]}
                         onSave={(v) => handleFieldSave('student_document_type', v)}
                         isModified={modifiedFields.has('student_document_type')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Número de Documento"
@@ -1095,7 +1196,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_document_number', v)}
                         isModified={modifiedFields.has('student_document_number')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Fecha de Expedición"
@@ -1104,7 +1205,7 @@ export default function AdminApplicationDetailPage() {
                         type="date"
                         onSave={(v) => handleFieldSave('student_document_expedition_date', v)}
                         isModified={modifiedFields.has('student_document_expedition_date')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Fecha de Nacimiento"
@@ -1113,7 +1214,7 @@ export default function AdminApplicationDetailPage() {
                         type="date"
                         onSave={(v) => handleFieldSave('student_birth_date', v)}
                         isModified={modifiedFields.has('student_birth_date')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Email"
@@ -1122,7 +1223,7 @@ export default function AdminApplicationDetailPage() {
                         type="email"
                         onSave={(v) => handleFieldSave('student_email', v)}
                         isModified={modifiedFields.has('student_email')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Teléfono"
@@ -1131,7 +1232,7 @@ export default function AdminApplicationDetailPage() {
                         type="tel"
                         onSave={(v) => handleFieldSave('student_phone', v)}
                         isModified={modifiedFields.has('student_phone')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Dirección"
@@ -1140,7 +1241,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_address', v)}
                         isModified={modifiedFields.has('student_address')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Barrio"
@@ -1149,7 +1250,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_neighborhood', v)}
                         isModified={modifiedFields.has('student_neighborhood')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Ciudad"
@@ -1158,7 +1259,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_city', v)}
                         isModified={modifiedFields.has('student_city')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Departamento"
@@ -1167,7 +1268,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_department', v)}
                         isModified={modifiedFields.has('student_department')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Programa"
@@ -1176,7 +1277,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_program', v)}
                         isModified={modifiedFields.has('student_program')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Semestre"
@@ -1185,7 +1286,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_semester', v)}
                         isModified={modifiedFields.has('student_semester')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Jornada"
@@ -1199,7 +1300,7 @@ export default function AdminApplicationDetailPage() {
                         ]}
                         onSave={(v) => handleFieldSave('student_shift', v)}
                         isModified={modifiedFields.has('student_shift')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="¿Trabaja Actualmente?"
@@ -1208,7 +1309,7 @@ export default function AdminApplicationDetailPage() {
                         type="boolean"
                         onSave={(v) => handleFieldSave('student_works', v)}
                         isModified={modifiedFields.has('student_works')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                       <EditableField
                         label="Parentesco con Deudor Solidario"
@@ -1217,7 +1318,7 @@ export default function AdminApplicationDetailPage() {
                         type="text"
                         onSave={(v) => handleFieldSave('student_relationship_to_cosigner', v)}
                         isModified={modifiedFields.has('student_relationship_to_cosigner')}
-                        disabled={isTerminal}
+                        disabled={!canEditData}
                       />
                     </div>
 
@@ -1234,7 +1335,7 @@ export default function AdminApplicationDetailPage() {
                               type="text"
                               onSave={(v) => handleFieldSave('student_company_name', v)}
                         isModified={modifiedFields.has('student_company_name')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Salario"
@@ -1243,7 +1344,7 @@ export default function AdminApplicationDetailPage() {
                               type="number"
                               onSave={(v) => handleFieldSave('student_salary', v)}
                         isModified={modifiedFields.has('student_salary')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Dirección de la Empresa"
@@ -1252,7 +1353,7 @@ export default function AdminApplicationDetailPage() {
                               type="text"
                               onSave={(v) => handleFieldSave('student_company_address', v)}
                         isModified={modifiedFields.has('student_company_address')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Teléfono de la Empresa"
@@ -1261,7 +1362,7 @@ export default function AdminApplicationDetailPage() {
                               type="tel"
                               onSave={(v) => handleFieldSave('student_company_phone', v)}
                         isModified={modifiedFields.has('student_company_phone')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                           </div>
                         </div>
@@ -1304,7 +1405,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_full_name', v)}
                         isModified={modifiedFields.has('cosigner_full_name')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Tipo de Documento"
@@ -1318,7 +1419,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_document_type', v)}
                         isModified={modifiedFields.has('cosigner_document_type')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Número de Documento"
@@ -1327,7 +1428,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_document_number', v)}
                         isModified={modifiedFields.has('cosigner_document_number')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Fecha de Expedición"
@@ -1336,7 +1437,7 @@ export default function AdminApplicationDetailPage() {
                           type="date"
                           onSave={(v) => handleFieldSave('cosigner_document_expedition_date', v)}
                         isModified={modifiedFields.has('cosigner_document_expedition_date')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Fecha de Nacimiento"
@@ -1345,7 +1446,7 @@ export default function AdminApplicationDetailPage() {
                           type="date"
                           onSave={(v) => handleFieldSave('cosigner_birth_date', v)}
                         isModified={modifiedFields.has('cosigner_birth_date')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Género"
@@ -1359,7 +1460,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_gender', v)}
                         isModified={modifiedFields.has('cosigner_gender')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Estado Civil"
@@ -1375,7 +1476,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_marital_status', v)}
                         isModified={modifiedFields.has('cosigner_marital_status')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Personas a Cargo"
@@ -1384,7 +1485,7 @@ export default function AdminApplicationDetailPage() {
                           type="number"
                           onSave={(v) => handleFieldSave('cosigner_dependents', v)}
                         isModified={modifiedFields.has('cosigner_dependents')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Email"
@@ -1393,7 +1494,7 @@ export default function AdminApplicationDetailPage() {
                           type="email"
                           onSave={(v) => handleFieldSave('cosigner_email', v)}
                         isModified={modifiedFields.has('cosigner_email')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Teléfono"
@@ -1402,7 +1503,7 @@ export default function AdminApplicationDetailPage() {
                           type="tel"
                           onSave={(v) => handleFieldSave('cosigner_phone', v)}
                         isModified={modifiedFields.has('cosigner_phone')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Dirección"
@@ -1411,7 +1512,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_address', v)}
                         isModified={modifiedFields.has('cosigner_address')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Barrio"
@@ -1420,7 +1521,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_neighborhood', v)}
                         isModified={modifiedFields.has('cosigner_neighborhood')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Ciudad"
@@ -1429,7 +1530,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_city', v)}
                         isModified={modifiedFields.has('cosigner_city')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Departamento"
@@ -1438,7 +1539,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_department', v)}
                         isModified={modifiedFields.has('cosigner_department')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Ocupación"
@@ -1453,7 +1554,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_occupation', v)}
                         isModified={modifiedFields.has('cosigner_occupation')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Nivel Educativo"
@@ -1470,7 +1571,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_education_level', v)}
                         isModified={modifiedFields.has('cosigner_education_level')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                       </div>
                     </div>
@@ -1488,7 +1589,7 @@ export default function AdminApplicationDetailPage() {
                               type="text"
                               onSave={(v) => handleFieldSave('cosigner_spouse_name', v)}
                         isModified={modifiedFields.has('cosigner_spouse_name')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Empresa del Cónyuge"
@@ -1497,7 +1598,7 @@ export default function AdminApplicationDetailPage() {
                               type="text"
                               onSave={(v) => handleFieldSave('cosigner_spouse_company', v)}
                         isModified={modifiedFields.has('cosigner_spouse_company')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Dirección Empresa del Cónyuge"
@@ -1506,7 +1607,7 @@ export default function AdminApplicationDetailPage() {
                               type="text"
                               onSave={(v) => handleFieldSave('cosigner_spouse_company_address', v)}
                         isModified={modifiedFields.has('cosigner_spouse_company_address')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                             <EditableField
                               label="Teléfono Empresa del Cónyuge"
@@ -1515,7 +1616,7 @@ export default function AdminApplicationDetailPage() {
                               type="tel"
                               onSave={(v) => handleFieldSave('cosigner_spouse_company_phone', v)}
                         isModified={modifiedFields.has('cosigner_spouse_company_phone')}
-                              disabled={isTerminal}
+                              disabled={!canEditData}
                             />
                           </div>
                         </div>
@@ -1533,7 +1634,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_company', v)}
                         isModified={modifiedFields.has('cosigner_company')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Dirección de la Empresa"
@@ -1542,7 +1643,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_company_address', v)}
                         isModified={modifiedFields.has('cosigner_company_address')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Cargo"
@@ -1551,7 +1652,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_position', v)}
                         isModified={modifiedFields.has('cosigner_position')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Teléfono de la Empresa"
@@ -1560,7 +1661,7 @@ export default function AdminApplicationDetailPage() {
                           type="tel"
                           onSave={(v) => handleFieldSave('cosigner_company_phone', v)}
                         isModified={modifiedFields.has('cosigner_company_phone')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Extensión"
@@ -1569,7 +1670,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_company_extension', v)}
                         isModified={modifiedFields.has('cosigner_company_extension')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Ciudad de la Empresa"
@@ -1578,7 +1679,7 @@ export default function AdminApplicationDetailPage() {
                           type="text"
                           onSave={(v) => handleFieldSave('cosigner_company_city', v)}
                         isModified={modifiedFields.has('cosigner_company_city')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Tipo de Contrato"
@@ -1592,7 +1693,7 @@ export default function AdminApplicationDetailPage() {
                           ]}
                           onSave={(v) => handleFieldSave('cosigner_contract_type', v)}
                         isModified={modifiedFields.has('cosigner_contract_type')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Fecha de Vinculación"
@@ -1601,7 +1702,7 @@ export default function AdminApplicationDetailPage() {
                           type="date"
                           onSave={(v) => handleFieldSave('cosigner_hire_date', v)}
                         isModified={modifiedFields.has('cosigner_hire_date')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Ingresos Mensuales"
@@ -1610,7 +1711,7 @@ export default function AdminApplicationDetailPage() {
                           type="number"
                           onSave={(v) => handleFieldSave('cosigner_income', v)}
                         isModified={modifiedFields.has('cosigner_income')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                         <EditableField
                           label="Gastos Mensuales"
@@ -1619,7 +1720,7 @@ export default function AdminApplicationDetailPage() {
                           type="number"
                           onSave={(v) => handleFieldSave('cosigner_monthly_expenses', v)}
                         isModified={modifiedFields.has('cosigner_monthly_expenses')}
-                          disabled={isTerminal}
+                          disabled={!canEditData}
                         />
                       </div>
                     </div>
@@ -1636,7 +1737,7 @@ export default function AdminApplicationDetailPage() {
                             type="text"
                             onSave={(v) => handleFieldSave('cosigner_family_reference_name', v)}
                         isModified={modifiedFields.has('cosigner_family_reference_name')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                           <EditableField
                             label="Referencia Familiar – Teléfono"
@@ -1645,7 +1746,7 @@ export default function AdminApplicationDetailPage() {
                             type="tel"
                             onSave={(v) => handleFieldSave('cosigner_family_reference_phone', v)}
                         isModified={modifiedFields.has('cosigner_family_reference_phone')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1656,7 +1757,7 @@ export default function AdminApplicationDetailPage() {
                             type="text"
                             onSave={(v) => handleFieldSave('cosigner_personal_reference_name', v)}
                         isModified={modifiedFields.has('cosigner_personal_reference_name')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                           <EditableField
                             label="Referencia Personal – Teléfono"
@@ -1665,7 +1766,7 @@ export default function AdminApplicationDetailPage() {
                             type="tel"
                             onSave={(v) => handleFieldSave('cosigner_personal_reference_phone', v)}
                         isModified={modifiedFields.has('cosigner_personal_reference_phone')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1676,7 +1777,7 @@ export default function AdminApplicationDetailPage() {
                             type="text"
                             onSave={(v) => handleFieldSave('cosigner_commercial_reference_name', v)}
                         isModified={modifiedFields.has('cosigner_commercial_reference_name')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                           <EditableField
                             label="Referencia Comercial – Teléfono"
@@ -1685,7 +1786,7 @@ export default function AdminApplicationDetailPage() {
                             type="tel"
                             onSave={(v) => handleFieldSave('cosigner_commercial_reference_phone', v)}
                         isModified={modifiedFields.has('cosigner_commercial_reference_phone')}
-                            disabled={isTerminal}
+                            disabled={!canEditData}
                           />
                         </div>
                         {application.cosignerOccupation === 'Independiente' && (
@@ -1698,7 +1799,7 @@ export default function AdminApplicationDetailPage() {
                                 type="text"
                                 onSave={(v) => handleFieldSave('cosigner_main_supplier_name', v)}
                         isModified={modifiedFields.has('cosigner_main_supplier_name')}
-                                disabled={isTerminal}
+                                disabled={!canEditData}
                               />
                               <EditableField
                                 label="Principal Proveedor – Teléfono"
@@ -1707,7 +1808,7 @@ export default function AdminApplicationDetailPage() {
                                 type="tel"
                                 onSave={(v) => handleFieldSave('cosigner_main_supplier_phone', v)}
                         isModified={modifiedFields.has('cosigner_main_supplier_phone')}
-                                disabled={isTerminal}
+                                disabled={!canEditData}
                               />
                             </div>
                             <div className="space-y-1">
@@ -1718,7 +1819,7 @@ export default function AdminApplicationDetailPage() {
                                 type="text"
                                 onSave={(v) => handleFieldSave('cosigner_main_client_name', v)}
                         isModified={modifiedFields.has('cosigner_main_client_name')}
-                                disabled={isTerminal}
+                                disabled={!canEditData}
                               />
                               <EditableField
                                 label="Principal Cliente – Teléfono"
@@ -1727,7 +1828,7 @@ export default function AdminApplicationDetailPage() {
                                 type="tel"
                                 onSave={(v) => handleFieldSave('cosigner_main_client_phone', v)}
                         isModified={modifiedFields.has('cosigner_main_client_phone')}
-                                disabled={isTerminal}
+                                disabled={!canEditData}
                               />
                             </div>
                           </>
@@ -1761,18 +1862,33 @@ export default function AdminApplicationDetailPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="grid md:grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Número de Recibo</p>
-                        <p className="text-base">{application.creditStudyReceiptNumber || 'N/A'}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Fecha de Pago</p>
-                        <p className="text-base">{formatDateShort(application.creditStudyPaymentDate)}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Valor Pagado</p>
-                        <p className="text-base">{application.creditStudyAmount ? formatCurrency(application.creditStudyAmount) : 'N/A'}</p>
-                      </div>
+                      <EditableField
+                        label="Número de Recibo"
+                        displayValue={application.creditStudyReceiptNumber || 'N/A'}
+                        rawValue={application.creditStudyReceiptNumber}
+                        type="text"
+                        onSave={(v) => handleFieldSave('credit_study_receipt_number', v)}
+                        isModified={modifiedFields.has('credit_study_receipt_number')}
+                        disabled={!canEditData}
+                      />
+                      <EditableField
+                        label="Fecha de Pago"
+                        displayValue={application.creditStudyPaymentDate ? formatDateShort(application.creditStudyPaymentDate) : 'N/A'}
+                        rawValue={application.creditStudyPaymentDate?.split('T')[0]}
+                        type="date"
+                        onSave={(v) => handleFieldSave('credit_study_payment_date', v)}
+                        isModified={modifiedFields.has('credit_study_payment_date')}
+                        disabled={!canEditData}
+                      />
+                      <EditableField
+                        label="Valor Pagado"
+                        displayValue={application.creditStudyAmount != null ? formatCurrency(application.creditStudyAmount) : 'N/A'}
+                        rawValue={application.creditStudyAmount}
+                        type="number"
+                        onSave={(v) => handleFieldSave('credit_study_amount', v)}
+                        isModified={modifiedFields.has('credit_study_amount')}
+                        disabled={!canEditData}
+                      />
                     </div>
                     <VerificationPanel
                       id="payment"
@@ -1793,17 +1909,109 @@ export default function AdminApplicationDetailPage() {
                 {/* Sección D: Plan Crédito */}
                 <Card>
                   <CardHeader>
-                    <div>
-                      <CardTitle className="text-balance">Sección D – Selección Plan Crédito Educativo</CardTitle>
-                      <CardDescription>Plan seleccionado, condiciones del crédito y tabla de amortización</CardDescription>
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div>
+                        <CardTitle className="text-balance">Sección D – Selección Plan Crédito Educativo</CardTitle>
+                        <CardDescription>Plan seleccionado, condiciones del crédito y tabla de amortización</CardDescription>
+                      </div>
+                      {canEditData && (
+                        <Button size="sm" variant="outline" onClick={() => setShowPlanEditor(true)}>
+                          <Pencil className="h-3.5 w-3.5 mr-2" />
+                          Editar plan
+                        </Button>
+                      )}
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-6">
+                    {/* Plan Especial: estado de aprobación y justificación */}
+                    {isSpecialPlan && (
+                      <div className={`rounded-lg border p-4 space-y-3 ${
+                        specialPending
+                          ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/30'
+                          : 'border-violet-300 bg-violet-50 dark:bg-violet-950/30'
+                      }`}>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Sparkles className="h-4 w-4 text-violet-600" />
+                          <p className="font-medium">Plan Especial</p>
+                          {application.specialPlanStatus && (
+                            <Badge
+                              variant="outline"
+                              className={specialPending
+                                ? 'border-amber-400 text-amber-700 dark:text-amber-300'
+                                : 'border-green-400 text-green-700 dark:text-green-300'}
+                            >
+                              {SPECIAL_PLAN_STATUS_LABELS[application.specialPlanStatus]}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-sm space-y-1">
+                          {application.specialPlanJustification && (
+                            <p><span className="text-muted-foreground">Justificación:</span> {application.specialPlanJustification}</p>
+                          )}
+                          {application.specialPlanRequestedBy && (
+                            <p className="text-muted-foreground">
+                              Asignado por {application.specialPlanRequestedBy}
+                              {application.specialPlanRequestedAt && ` · ${formatDateTime(application.specialPlanRequestedAt)}`}
+                            </p>
+                          )}
+                          {application.specialPlanReviewedBy && !specialPending && (
+                            <p className="text-muted-foreground">
+                              Aprobado por {application.specialPlanReviewedBy}
+                              {application.specialPlanReviewedAt && ` · ${formatDateTime(application.specialPlanReviewedAt)}`}
+                              {application.specialPlanReviewNotes && ` — ${application.specialPlanReviewNotes}`}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Aprobación: solo el Rector */}
+                        {specialPending && isRectorRole && !isTerminal && (
+                          <div className="space-y-2 pt-1">
+                            <Label htmlFor="special-review-notes" className="text-sm">Observaciones del Rector</Label>
+                            <Textarea
+                              id="special-review-notes"
+                              value={specialReviewNotes}
+                              onChange={(e) => setSpecialReviewNotes(e.target.value)}
+                              placeholder="Opcional al aprobar; obligatorio al rechazar"
+                              rows={2}
+                            />
+                            <div className="flex gap-2 flex-wrap">
+                              <Button
+                                size="sm"
+                                onClick={() => handleReviewSpecialPlan(true)}
+                                disabled={isReviewingSpecial}
+                                className="bg-green-600 hover:bg-green-700 text-white"
+                              >
+                                {isReviewingSpecial
+                                  ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
+                                  : <CheckCircle className="h-3.5 w-3.5 mr-2" />}
+                                Aprobar Plan Especial
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleReviewSpecialPlan(false)}
+                                disabled={isReviewingSpecial}
+                                className="text-destructive border-destructive/40 hover:bg-destructive/10"
+                              >
+                                <XCircle className="h-3.5 w-3.5 mr-2" />
+                                Rechazar y restaurar plan anterior
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                        {specialPending && !isRectorRole && (
+                          <p className="text-xs text-amber-800 dark:text-amber-300">
+                            La solicitud no podrá aprobarse hasta que el Rector apruebe el Plan Especial.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {/* Datos del plan */}
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
                         <p className="text-sm font-medium text-muted-foreground">Plan</p>
-                        <p className="text-base font-semibold">{application.creditPlan || 'N/A'}</p>
+                        <p className="text-base font-semibold">{creditPlanLabel(application.creditPlan)}</p>
                       </div>
                       <div>
                         <p className="text-sm font-medium text-muted-foreground">Valor del Semestre</p>
@@ -1811,7 +2019,7 @@ export default function AdminApplicationDetailPage() {
                       </div>
                       <div>
                         <p className="text-sm font-medium text-muted-foreground">Cuota Inicial</p>
-                        <p className="text-base">{application.initialPayment ? formatCurrency(application.initialPayment) : 'N/A'}</p>
+                        <p className="text-base">{application.initialPayment != null ? formatCurrency(application.initialPayment) : 'N/A'}</p>
                       </div>
                       <div>
                         <p className="text-sm font-medium text-muted-foreground">Saldo Financiado</p>
@@ -1983,18 +2191,33 @@ export default function AdminApplicationDetailPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="grid md:grid-cols-2 gap-4">
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Número de Recibo</p>
-                        <p className="text-base">{application.initialPaymentReceiptNumber || 'N/A'}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Fecha de Pago</p>
-                        <p className="text-base">{application.initialPaymentDate ? formatDateShort(application.initialPaymentDate) : 'N/A'}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-muted-foreground">Valor Pagado</p>
-                        <p className="text-base">{application.initialPaymentAmount ? formatCurrency(application.initialPaymentAmount) : 'N/A'}</p>
-                      </div>
+                      <EditableField
+                        label="Número de Recibo"
+                        displayValue={application.initialPaymentReceiptNumber || 'N/A'}
+                        rawValue={application.initialPaymentReceiptNumber}
+                        type="text"
+                        onSave={(v) => handleFieldSave('initial_payment_receipt_number', v)}
+                        isModified={modifiedFields.has('initial_payment_receipt_number')}
+                        disabled={!canEditData}
+                      />
+                      <EditableField
+                        label="Fecha de Pago"
+                        displayValue={application.initialPaymentDate ? formatDateShort(application.initialPaymentDate) : 'N/A'}
+                        rawValue={application.initialPaymentDate?.split('T')[0]}
+                        type="date"
+                        onSave={(v) => handleFieldSave('initial_payment_date', v)}
+                        isModified={modifiedFields.has('initial_payment_date')}
+                        disabled={!canEditData}
+                      />
+                      <EditableField
+                        label="Valor Pagado"
+                        displayValue={application.initialPaymentAmount != null ? formatCurrency(application.initialPaymentAmount) : 'N/A'}
+                        rawValue={application.initialPaymentAmount}
+                        type="number"
+                        onSave={(v) => handleFieldSave('initial_payment_amount', v)}
+                        isModified={modifiedFields.has('initial_payment_amount')}
+                        disabled={!canEditData}
+                      />
                     </div>
                     <VerificationPanel
                       id="initial_payment"
@@ -2073,6 +2296,48 @@ export default function AdminApplicationDetailPage() {
                             </div>
                           </div>
                         ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Historial de cambios (auditoría de campos editados) */}
+                {changeLog.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-balance flex items-center gap-2">
+                        <History className="h-5 w-5" />
+                        Historial de Cambios en los Datos
+                      </CardTitle>
+                      <CardDescription>Campos modificados por usuarios internos: quién, cuándo, valor anterior y nuevo</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/30 text-left">
+                              <th className="px-3 py-2 font-medium text-muted-foreground whitespace-nowrap">Fecha</th>
+                              <th className="px-3 py-2 font-medium text-muted-foreground">Campo</th>
+                              <th className="px-3 py-2 font-medium text-muted-foreground">Valor anterior</th>
+                              <th className="px-3 py-2 font-medium text-muted-foreground">Valor nuevo</th>
+                              <th className="px-3 py-2 font-medium text-muted-foreground">Usuario</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {changeLog.map((c) => (
+                              <tr key={c.id} className="align-top">
+                                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{formatDateTime(c.changedAt)}</td>
+                                <td className="px-3 py-2 font-medium">{fieldLabel(c.fieldName)}</td>
+                                <td className="px-3 py-2 text-muted-foreground break-words max-w-xs">{formatChangeValue(c.fieldName, c.oldValue)}</td>
+                                <td className="px-3 py-2 break-words max-w-xs">{formatChangeValue(c.fieldName, c.newValue)}</td>
+                                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                                  {c.changedByEmail ?? '—'}
+                                  {c.changedByRole && <span className="block text-xs capitalize">{c.changedByRole === 'admin' ? 'Administrador' : c.changedByRole}</span>}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     </CardContent>
                   </Card>
@@ -2546,8 +2811,40 @@ export default function AdminApplicationDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Editor del plan de crédito (Sección D) */}
+      <PlanEditorDialog
+        open={showPlanEditor}
+        onOpenChange={setShowPlanEditor}
+        application={application}
+        isRectorRole={isRectorRole}
+        onSave={handleSavePlan}
+      />
     </AdminLayout>
   );
+}
+
+/** Formatea un valor del historial de cambios para mostrarlo. */
+function formatChangeValue(field: string, value: string | null): string {
+  if (value === null || value === '') return '—';
+  if (field === 'credit_plan') return creditPlanLabel(value);
+  if (field === 'amortization_schedule') {
+    try {
+      const rows = JSON.parse(value) as AmortizationRow[];
+      if (!Array.isArray(rows)) return value;
+      return rows
+        .map((r) => `#${r.installmentNumber}: ${r.dueDate ? formatDateShort(r.dueDate) : '—'} · ${formatCurrency(r.amount || 0)}`)
+        .join(' | ');
+    } catch {
+      return value;
+    }
+  }
+  if (value === 'true') return 'Sí';
+  if (value === 'false') return 'No';
+  if (/(_amount|_value|_salary|_income|_expenses|^initial_payment)$/.test(field) && !Number.isNaN(Number(value))) {
+    return formatCurrency(Number(value));
+  }
+  return value.length > 160 ? `${value.slice(0, 160)}…` : value;
 }
 
 // ─── Componente reutilizable de panel de verificación ───
@@ -2793,10 +3090,7 @@ interface MatriculaDocumentProps {
 }
 
 function MatriculaDocument({ application, generatedAt }: MatriculaDocumentProps) {
-  const financedAmount =
-    application.semesterValue != null && application.initialPayment != null
-      ? application.semesterValue - application.initialPayment
-      : application.financedAmount ?? 0;
+  const financedAmount = getFinancedAmount(application) ?? 0;
 
   const fechaGeneracion = formatDateLong(new Date().toISOString());
 
@@ -2852,7 +3146,7 @@ function MatriculaDocument({ application, generatedAt }: MatriculaDocumentProps)
           Información del Crédito Educativo
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2">
-          <DocField label="Plan de crédito" value={application.creditPlan} />
+          <DocField label="Plan de crédito" value={creditPlanLabel(application.creditPlan)} />
           <DocField label="Valor del semestre"
             value={application.semesterValue != null ? `$${application.semesterValue.toLocaleString('es-CO')}` : ''} />
           <DocField label="Cuota inicial pagada"
