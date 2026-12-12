@@ -27,7 +27,7 @@ programas, 18 solicitudes, 50 verificaciones, 31 cambios de estado).
 | Landing + guía del proceso | `/` | ✅ Operativo |
 | Nueva solicitud (secciones A–F, borrador con código, correo de confirmación) | `/solicitud/nueva` | ✅ Operativo. `[te0u7q]` validaciones y advertencias extra del formulario |
 | Recuperar borrador por código | `/solicitud/recuperar-borrador` | ✅ Operativo |
-| Consultar solicitud (código + documento) y ver solicitud | `/solicitud/consultar`, `/solicitud/:codigo` | ✅ Operativo — ⚠️ la RLS permite leer cualquier solicitud sin documento (§2.2) |
+| Consultar solicitud (código + documento) y ver solicitud | `/solicitud/consultar`, `/solicitud/:codigo` | ✅ Operativo — desde la `00037` va por RPC y exige el documento (pendiente de desplegar, §2.2) |
 | PDF de autorizaciones (Sección F) | `public/documents/…pdf` | ✅ Corregido (PR #4/#5) |
 | Login Google @cotecnova.edu.co + 2FA TOTP obligatorio | `/admin/login`, `/auth/callback` | ✅ Operativo |
 | Caducidad de sesión a 8 h | (global) | ✅ En el cliente — ⚠️ falta en el servidor (§2.3) |
@@ -39,7 +39,7 @@ programas, 18 solicitudes, 50 verificaciones, 31 cambios de estado).
 | Eliminación de solicitudes (gestor solicita, admin/rector aprueba) | `/admin/solicitudes/:id` | ✅ Operativo |
 | Reportes + exportación Excel | `/admin/reportes` | ✅ Operativo |
 | Costos de estudio y programas académicos | `/admin/costos-estudio`, `/admin/programas` | ✅ Operativo |
-| Usuarios y permisos (activar, rol) | `/admin/usuarios` | ✅ Operativo — ⚠️ Edge Functions sin validación (§2.2). `[te0u7q]` botón de reset de 2FA |
+| Usuarios y permisos (activar, rol) | `/admin/usuarios` | ✅ Operativo — Edge Functions de alta/baja ya validan el rol en el código (pendiente de desplegar, §2.2). `[te0u7q]` botón de reset de 2FA |
 | Configuración de correo (envío de prueba) | `/admin/configuracion-correo` | ✅ Operativo si los secrets de Resend están cargados (**por verificar**) |
 | Monitoreo de Supabase | `/admin/monitoreo-supabase` | ✅ Operativo |
 | Mi Perfil, Verificación en dos pasos, Cuenta pendiente | `/admin/perfil`, `/admin/seguridad` | `[solo te0u7q]` — no existen en la rama por defecto |
@@ -47,7 +47,9 @@ programas, 18 solicitudes, 50 verificaciones, 31 cambios de estado).
 | Keepalive de Supabase (Vercel Cron + GitHub Actions + pg_cron) | `/api/keepalive` | ✅ En la rama por defecto (PR #8). Funciona solo si esa rama es la desplegada (§2.1) |
 | Verificación OTP por correo (Brevo) | — | ⏸️ Funciones desplegadas pero el diálogo no se usa en ninguna página |
 
-Últimos trabajos (más reciente primero): notas de verificación editables y
+Últimos trabajos (más reciente primero): cierre del acceso público a las
+tablas y validación de rol en `create-internal-user`/`delete-internal-user`
+(migración `00037`, 12-12-2026, **sin desplegar**); notas de verificación editables y
 avance automático tras guardar la amortización (PR #10, 11-12-2026); edición
 de secciones C–E, Plan Especial y auditoría (PR #9, 11-12-2026); keepalive
 externo y restricción de `monitor_*` (PR #8, 17-11-2026); pestañas de estado y
@@ -88,6 +90,9 @@ Pasos recomendados:
 - [ ] Unificar ramas: mergear la por defecto en te0u7q (o al revés) resolviendo
       `AdminApplicationDetailPage.tsx`, `AdminLayout.tsx`, `applications.ts`,
       `vercel.json` (conservar el cron y la exclusión de `/api/`), `send-email*`.
+- [ ] Al unificar, llevar también `00037_cerrar_acceso_publico.sql` y los
+      cambios de `src/services/applications.ts` y de las Edge Functions
+      `create-internal-user`/`delete-internal-user` (no chocan con te0u7q).
 - [ ] Renumerar las migraciones de la rama por defecto al unificar:
       `00034_restrict_monitor_functions` → `00037_…` y
       `00035_plan_especial_y_auditoria` → `00038_…` (solo el nombre del
@@ -97,31 +102,47 @@ Pasos recomendados:
       configurarla como rama por defecto en GitHub y *Production Branch* en Vercel.
 - [ ] Cerrar o actualizar el PR #1 (te0u7q → por defecto) y el PR #7.
 
-### 2.2 Seguridad (encontrado al preparar este traspaso — prioridad alta)
-- [ ] **`create-internal-user` y `delete-internal-user` no verifican quién
-      llama** (ambas ramas). Cualquiera con la anon key puede crear un usuario
-      `admin` activo o borrar cualquier usuario. Añadir la misma validación que
-      `delete-application`/`update-internal-user` (JWT + rol admin/rector activo).
-- [ ] **`applications` legible por `anon` sin el documento**: la política
-      "Usuarios pueden consultar sus solicitudes con código y documento" solo
-      exige que las columnas no sean nulas, así que expone **todas** las
-      solicitudes con datos personales y financieros. Igual para borradores.
-      Sustituir por una RPC SECURITY DEFINER que reciba código + documento
-      (y código de borrador) y quitar esas políticas SELECT/UPDATE anónimas.
-- [ ] **`otps` legible y actualizable por `anon`** (cualquiera puede leer los
-      códigos). Hoy el flujo OTP no se usa; quitar las políticas o la tabla.
-- [ ] Catálogos (`academic_programs`, `credit_study_costs`) y bucket
-      `public-documents` escribibles por **cualquier autenticado**, incluidos
-      usuarios inactivos. Restringir a `is_admin()`.
-- [ ] `internal_users`: la política de INSERT de la propia fila permite a un
-      autenticado cuyo correo no sea `@cotecnova.edu.co` (el trigger no le crea
-      fila) insertarse como `admin` activo. Hoy lo impiden la pantalla de
-      consentimiento *Interna* y el proveedor Email deshabilitado; eliminar la
-      política de todos modos.
-- [ ] Política DELETE de `applications` usa el rol inexistente `administrador`
-      (inofensivo porque se borra por Edge Function; corregir o eliminar).
+### 2.2 Seguridad
+
+Corregido en el código el 12-12-2026 (migración `00037_cerrar_acceso_publico.sql`
++ Edge Functions + `src/services/applications.ts`), **pendiente de desplegar**:
+
+- [x] `create-internal-user` y `delete-internal-user` no validaban al llamador: ahora
+      exigen JWT de un admin/rector activo; alta solo `@cotecnova.edu.co`;
+      nadie puede borrarse a sí mismo.
+- [x] `applications` legible/modificable por `anon` sin el documento: anon ya
+      no tiene políticas; el formulario usa RPC SECURITY DEFINER que generan el
+      código en el servidor, solo escriben una lista blanca de columnas
+      (`applicant_editable_columns()`) y exigen código + documento para consultar.
+- [x] `otps` legible por `anon`: sin políticas (solo service_role).
+- [x] Catálogos escribibles por cualquier autenticado (incluso inactivo):
+      ahora solo usuario interno activo. Bucket `public-documents`: solo admin/rector.
+- [x] Política INSERT de la propia fila en `internal_users`: eliminada.
+- [x] Política DELETE de `applications` con el rol `administrador`: eliminada.
+- [x] Tablas heredadas (`payment_plans`, `phone_validations`, `audit_logs`,
+      `application_history`): solo personal interno.
+
+Verificado reproduciendo todas las migraciones en un Postgres 16 local y
+probando como `anon`, usuario inactivo, gestor y admin; `pnpm typecheck`,
+`pnpm build` y `biome lint` en verde. Las Edge Functions se validaron solo
+sintácticamente (sin acceso a `deno.land` no se pudo hacer `deno check`).
+
+Para desplegar (en este orden, lo más seguido posible, porque el frontend
+anterior deja de crear/consultar solicitudes en cuanto se aplica la `00037`, y el
+frontend nuevo no funciona hasta que la migración esté aplicada):
+- [ ] Desplegar las Edge Functions:
+      `supabase functions deploy create-internal-user delete-internal-user`.
+- [ ] Aplicar `00037_cerrar_acceso_publico.sql` en Supabase (SQL Editor o MCP).
+- [ ] Publicar el frontend (merge en la rama de producción, ver §2.1). Si la
+      rama desplegada es te0u7q, primero hay que llevarle estos cambios.
+- [ ] Probar en producción: nueva solicitud, guardar/recuperar/enviar
+      borrador, consulta con código + documento, alta y baja de un usuario.
+
+Sigue pendiente:
 - [ ] `send-email` / `send-email-test` / `send-otp` se pueden invocar sin
-      sesión: riesgo de abuso del envío de correos. Valorar limitar.
+      sesión: riesgo de abuso del envío de correos. Valorar exigir sesión
+      interna en `send-email-test` y limitar destinatarios/frecuencia en `send-email`.
+- [ ] `send-otp`/`verify-otp` y la tabla `otps` no se usan: eliminarlas.
 
 ### 2.3 Configuración (fuera del código)
 - [ ] **Time-box de sesiones en el servidor**: Supabase → Authentication →

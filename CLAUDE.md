@@ -48,8 +48,8 @@ GitHub Actions — keepalive de respaldo cada 2 días
   seguridad depende de **RLS** y de las Edge Functions. Las comprobaciones de
   rol del frontend (`isAdmin`, menú) son solo de UX.
 - Lo que necesita la `service_role` (crear/editar/borrar usuarios, borrar
-  solicitudes, métricas, `[solo te0u7q]` resetear 2FA) va en **Edge Functions**.
-  ⚠️ No todas validan al llamador: ver HANDOFF.md §2.2.
+  solicitudes, métricas, `[solo te0u7q]` resetear 2FA) va en **Edge Functions**,
+  que validan el rol del llamador (salvo las de correo, ver HANDOFF.md §2.2).
 - Origen: el proyecto nació en **Medo.dev (miaoda)** y se migró a Supabase
   propio + Vercel en julio de 2026 (`MIGRACION_CREDINOVA.md`). Quedan
   dependencias `miaoda-*` en `package.json` (sin uso en `src/`), reglas
@@ -102,7 +102,7 @@ api/keepalive.js                    # Función serverless de Vercel (Cron diario
 .github/workflows/supabase-keepalive.yml  # Keepalive de respaldo (cada 2 días)
 public/documents/autorizaciones-credito-educativo.pdf  # PDF de la Sección F (va con el build)
 supabase/
-├── migrations/      # 00001…00035 (fuente de verdad del esquema; números repetidos, ver §3)
+├── migrations/      # 00001…00037 (fuente de verdad del esquema; números repetidos, ver §3)
 ├── functions/       # 9 Edge Functions (Deno) [te0u7q: 10, + reset-user-mfa]
 ├── schema.sql       # Volcado de la BD de MEDO (pg 17.6) previo a la migración — NO es el estado actual
 ├── config.toml      # Solo confirmaciones de email/teléfono desactivadas
@@ -217,14 +217,17 @@ te0u7q), y hay números de versión repetidos.
 - Cada cambio de esquema = **nuevo archivo** `supabase/migrations/000NN_descripcion.sql`.
   Nunca editar una migración ya aplicada en producción.
 - ⚠️ Numeración: hay números repetidos (`00009`, `00014`, `00015`, `00016`) y
-  las dos ramas usan `00034`/`00035` para cosas distintas. La siguiente
-  migración nueva debe ser **`00037`** (te0u7q ya llegó a `00036`). Ver
-  HANDOFF.md §2.1 para el plan de unificación.
+  las dos ramas usan `00034`/`00035` para cosas distintas. La `00037`
+  (cierre del acceso público) ya existe; la siguiente migración nueva debe ser
+  **`00038`** (te0u7q llegó a `00036`). Ver HANDOFF.md §2.1.
 - Encabezado de comentario que explique problema, decisión y cómo ejecutarla
   (modelo: `00033`, `00034_restrict…`, `00035_plan_especial…`).
 - Idempotente y re-ejecutable (`IF NOT EXISTS`, `DROP POLICY IF EXISTS` +
   `CREATE POLICY`, `CREATE OR REPLACE FUNCTION`).
 - Toda tabla nueva: `ENABLE ROW LEVEL SECURITY` + políticas explícitas.
+- **`anon` no tiene políticas sobre `applications`**: el formulario público
+  usa las RPC de la `00037`. Una columna nueva que deba diligenciar el
+  solicitante hay que añadirla a `applicant_editable_columns()`.
 - Roles en políticas: comparar con `role IN ('admin','rector')` (o usar
   `public.is_admin()` / `public.current_internal_role()`); **no** usar los
   nombres antiguos `administrador`/`aprobador` (ver la política de DELETE de
@@ -312,6 +315,13 @@ pasa sola a `aprobado` cuando todas las secciones están en `cumple`/`autorizado
 | `log_application_changes()` | Trigger SECURITY DEFINER que llena `application_change_log`. | — |
 | `update_updated_at_column()` | Trigger genérico de `updated_at`. | — |
 | `monitor_get_db_size/table_sizes/active_connections/auth_users_count/storage_stats/buckets()` | Métricas para la página de Monitoreo. | solo `service_role` (`00034_restrict…`) |
+| `is_internal_user()` | SECURITY DEFINER; usuario interno activo de cualquier rol (`00037`). Usada en RLS. | por defecto |
+| `submit_application(jsonb)` | Formulario público: crea la solicitud (`en_revision`), genera el código en el servidor y solo escribe las columnas del solicitante. Devuelve `{id, application_code}`. | `anon`, `authenticated` |
+| `save_application_draft(text, jsonb, integer)` | Crea (código `NULL`) o actualiza un borrador; devuelve el código. | `anon`, `authenticated` |
+| `get_application_draft(text)` | Recupera un borrador por su código. | `anon`, `authenticated` |
+| `finalize_application_draft(text, jsonb)` | Convierte el borrador en solicitud con código nuevo. | `anon`, `authenticated` |
+| `get_application_public(text, text)` | Consulta pública por código **y** documento del estudiante; omite campos internos. | `anon`, `authenticated` |
+| `applicant_editable_columns()`, `write_applicant_data(uuid, jsonb)`, `new_application_code()` | Helpers internos de las RPC anteriores (lista blanca de columnas, escritura dinámica, código aleatorio de 6 caracteres). | nadie (solo el owner) |
 | `get_user_profile(uuid)`, `is_active_admin()` | Heredadas (00004), sin uso conocido. | por defecto |
 | `[solo te0u7q]` `update_my_full_name(text)` | El usuario cambia solo su nombre. | `authenticated` |
 | `[solo te0u7q]` `admin_revoke_user_sessions(uuid)` | Borra `auth.sessions` de un usuario (reset de 2FA). | solo `service_role` |
@@ -333,9 +343,9 @@ pasa sola a `aprobado` cuando todas las secciones están en `cumple`/`autorizado
 ### Edge Functions (`supabase/functions/`)
 | Función | Qué hace | Quién puede (validación en el código) |
 |---|---|---|
-| `create-internal-user` | Crea usuario en Auth (con contraseña) + `internal_users` con rol. | ⚠️ **No valida al llamador** |
+| `create-internal-user` | Crea usuario en Auth (con contraseña) + `internal_users` con rol. Solo correos `@cotecnova.edu.co`. | admin / rector activo |
 | `update-internal-user` | Cambia nombre, correo, rol o estado. | admin / rector activo |
-| `delete-internal-user` | Borra de `internal_users` y de Auth. | ⚠️ **No valida al llamador** |
+| `delete-internal-user` | Borra de `internal_users` y de Auth (no a sí mismo). | admin / rector activo |
 | `delete-application` | Borra una solicitud (y en cascada su historial). | admin / rector activo |
 | `send-email` | Correos de eventos de la solicitud vía Resend. | cualquiera con la anon key |
 | `send-email-test` | Correo de prueba (página Configuración Correo). | cualquiera con la anon key |
@@ -375,29 +385,30 @@ Reglas de cuenta:
 ## 6. Políticas de seguridad (RLS)
 
 RLS activado en las 12 tablas de `public`. Las políticas son **permisivas**: si
-varias aplican, basta con que una lo permita. Tabla del **efecto neto**
-(verificado reproduciendo las migraciones; `activo` = fila en `internal_users`
-con `is_active = true`; `int.` = admin/gestor/rector activo):
+varias aplican, basta con que una lo permita. Tabla del **efecto neto** tras la
+migración `00037` (verificado reproduciendo las migraciones y probando con los
+roles `anon` y `authenticated`; `int.` = usuario interno activo de cualquier
+rol, `is_internal_user()`; `admin` = admin/rector activo, `is_admin()`):
 
 | Tabla | anon | authenticated — lectura | authenticated — escritura |
 |---|---|---|---|
-| `applications` | SELECT **todas** las filas (la política "código y documento" solo exige `application_code IS NOT NULL`); INSERT; UPDATE de borradores (`is_draft` y `draft_code`) | todas | INSERT cualquiera; UPDATE: cualquier usuario activo y cualquiera sobre borradores; DELETE: política exige rol `administrador` (ya no existe) → **nadie**; se borra vía Edge Function `delete-application` |
+| `applications` | **ninguna** (solo vía RPC `submit_application`, `save_application_draft`, `get_application_draft`, `finalize_application_draft`, `get_application_public`) | int. | UPDATE int.; sin INSERT ni DELETE directos (el borrado va por la Edge Function `delete-application`) |
 | `application_verifications` | — | int. | INSERT/UPDATE int.; sin DELETE |
 | `application_status_history` | — | int. | INSERT int. |
 | `application_change_log` | — | int. | ninguna (solo el trigger) |
-| `internal_users` | — | su propia fila; admin/rector todas (`is_admin()`) | INSERT de su propia fila (`auth.uid() = id`, cualquier autenticado); UPDATE/DELETE admin/rector activo |
-| `academic_programs` | SELECT activos | todos | INSERT/UPDATE/DELETE **cualquier autenticado** (incluso inactivo) |
-| `credit_study_costs` | SELECT | todos | ALL **cualquier autenticado** |
-| `otps` | SELECT/INSERT/UPDATE **todas** | todas | INSERT/UPDATE cualquiera |
-| `payment_plans` | SELECT | todas | INSERT/UPDATE cualquier autenticado |
-| `phone_validations` | SELECT/INSERT | todas | INSERT/UPDATE cualquier autenticado |
-| `audit_logs` | — | activo | INSERT cualquier autenticado |
-| `application_history` | — | activo | INSERT cualquier autenticado |
-| `storage.objects` (`public-documents`) | SELECT | SELECT | INSERT/UPDATE/DELETE cualquier autenticado |
+| `internal_users` | — | su propia fila; admin todas | UPDATE/DELETE admin; sin INSERT (lo hacen el trigger y `create-internal-user`) |
+| `academic_programs` | SELECT activos | todos | INSERT/UPDATE/DELETE int. |
+| `credit_study_costs` | SELECT | todos | INSERT/UPDATE/DELETE int. |
+| `otps` | — | — | ninguna (solo service_role desde las Edge Functions) |
+| `payment_plans` | — | int. | INSERT/UPDATE int. |
+| `phone_validations` | — | int. | ALL int. |
+| `audit_logs` | — | int. | INSERT int. |
+| `application_history` | — | int. | INSERT int. |
+| `storage.objects` (`public-documents`) | SELECT | SELECT | INSERT/UPDATE/DELETE admin |
 
-Los hallazgos de esta tabla (lectura anónima de todas las solicitudes y de los
-OTP, catálogos escribibles por cualquier autenticado, Edge Functions sin
-validación) están priorizados en **HANDOFF.md §2.2**.
+Las RPC públicas exigen conocer el código (6 caracteres de un alfabeto de 32,
+generado con aleatoriedad criptográfica) y, para consultar una solicitud
+enviada, también el documento del estudiante.
 
 Reglas para cambios de seguridad:
 1. **Nunca** confiar en el frontend para autorizar; toda regla nueva va en RLS

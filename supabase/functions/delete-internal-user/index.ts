@@ -25,6 +25,40 @@ serve(async (req) => {
       }
     );
 
+
+    // Solo un admin o rector ACTIVO puede usar esta función: se valida el JWT
+    // del llamador y su fila en internal_users (la anon key sola no basta).
+    const authHeader = req.headers.get('Authorization') ?? '';
+    const token = authHeader.replace(/^Bearer\s+/i, '');
+    if (!token) {
+      return new Response(
+        JSON.stringify({ error: 'No autorizado' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const { data: { user: callerUser }, error: callerError } = await supabaseAdmin.auth.getUser(token);
+    if (callerError || !callerUser) {
+      return new Response(
+        JSON.stringify({ error: 'Sesión inválida' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const { data: callerProfile } = await supabaseAdmin
+      .from('internal_users')
+      .select('role')
+      .eq('id', callerUser.id)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (!callerProfile || !['admin', 'rector'].includes(callerProfile.role)) {
+      return new Response(
+        JSON.stringify({ error: 'Sin permisos de administrador' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Obtener datos del request
     const { userId } = await req.json();
 
@@ -36,6 +70,14 @@ serve(async (req) => {
           status: 400, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
         }
+      );
+    }
+
+    // Nadie puede borrarse a sí mismo (evita quedarse sin administradores por error)
+    if (userId === callerUser.id) {
+      return new Response(
+        JSON.stringify({ error: 'No puede eliminar su propio usuario' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 

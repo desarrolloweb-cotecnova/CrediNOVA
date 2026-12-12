@@ -25,6 +25,40 @@ serve(async (req) => {
       }
     );
 
+
+    // Solo un admin o rector ACTIVO puede usar esta función: se valida el JWT
+    // del llamador y su fila en internal_users (la anon key sola no basta).
+    const authHeader = req.headers.get('Authorization') ?? '';
+    const token = authHeader.replace(/^Bearer\s+/i, '');
+    if (!token) {
+      return new Response(
+        JSON.stringify({ error: 'No autorizado' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const { data: { user: callerUser }, error: callerError } = await supabaseAdmin.auth.getUser(token);
+    if (callerError || !callerUser) {
+      return new Response(
+        JSON.stringify({ error: 'Sesión inválida' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const { data: callerProfile } = await supabaseAdmin
+      .from('internal_users')
+      .select('role')
+      .eq('id', callerUser.id)
+      .eq('is_active', true)
+      .maybeSingle();
+
+    if (!callerProfile || !['admin', 'rector'].includes(callerProfile.role)) {
+      return new Response(
+        JSON.stringify({ error: 'Sin permisos de administrador' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     // Obtener datos del request (rol opcional; por defecto 'gestor')
     const { email, full_name, password, role: rawRole } = await req.json();
     const role: string = ['admin', 'gestor', 'rector'].includes(rawRole) ? rawRole : 'gestor';
@@ -33,6 +67,14 @@ serve(async (req) => {
     if (!email || !full_name || !password) {
       return new Response(
         JSON.stringify({ error: 'Faltan campos requeridos: email, full_name, password' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Solo correos institucionales (el acceso es por Google @cotecnova.edu.co)
+    if (!String(email).toLowerCase().endsWith('@cotecnova.edu.co')) {
+      return new Response(
+        JSON.stringify({ error: 'Solo se permiten correos @cotecnova.edu.co' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -71,7 +113,7 @@ serve(async (req) => {
       .maybeSingle();
 
     if (!existing) {
-      // Email no institucional: insertar manualmente
+      // Respaldo: el trigger no creó la fila; insertarla manualmente
       const { error: insertErr } = await supabaseAdmin
         .from('internal_users')
         .insert({ id: authUser.user.id, email, full_name, role, is_active: true });

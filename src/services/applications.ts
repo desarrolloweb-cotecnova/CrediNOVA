@@ -12,25 +12,6 @@ import type {
 } from '@/types/application';
 
 /**
- * Genera un código único de 6 caracteres alfanuméricos
- */
-function generateCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
-}
-
-/**
- * Genera un código único de 6 caracteres para recuperar borradores
- */
-function generateDraftCode(): string {
-  return generateCode();
-}
-
-/**
  * Convierte los datos del formulario al formato de la base de datos
  */
 function formToDbFormat(form: NewApplicationForm): Record<string, unknown> {
@@ -119,9 +100,8 @@ function formToDbFormat(form: NewApplicationForm): Record<string, unknown> {
     // Autorizaciones
     student_authorization_accepted: form.studentAuthorizationAccepted,
     cosigner_authorization_accepted: form.cosignerAuthorizationAccepted,
-    
-    // Estado inicial
-    status: 'en_revision',
+    // El estado y el código los fija el servidor (submit_application /
+    // finalize_application_draft).
   };
 }
 
@@ -231,71 +211,35 @@ function formToDbFormatPartial(form: Partial<Application>): Record<string, unkno
 
 
 /**
- * Genera un código de solicitud único (formato: CN-YYYYMM-XXXX)
+ * Mensaje legible de un error de RPC (las funciones lanzan RAISE EXCEPTION
+ * con mensajes en español).
  */
-async function generateApplicationCode(): Promise<string> {
-  // Generar código alfanumérico de 6 caracteres
-  let code = generateCode();
-  let attempts = 0;
-  const maxAttempts = 10;
-  
-  // Verificar que el código no exista en application_code NI en draft_code
-  while (attempts < maxAttempts) {
-    const { data, error } = await supabase
-      .from('applications')
-      .select('id')
-      .or(`application_code.eq.${code},draft_code.eq.${code}`)
-      .maybeSingle();
-    
-    if (error && error.code !== 'PGRST116') {
-      throw new Error('Error al generar código de solicitud');
-    }
-    
-    // Si no existe, usar este código
-    if (!data) {
-      return code;
-    }
-    
-    // Si existe, generar uno nuevo
-    code = generateCode();
-    attempts++;
-  }
-  
-  throw new Error('No se pudo generar un código único');
+function rpcMessage(error: { message?: string } | null, fallback: string): string {
+  return error?.message?.trim() || fallback;
 }
 
 /**
  * Crea una nueva solicitud de crédito
  */
-export async function createApplication(form: NewApplicationForm): Promise<{ success: boolean; applicationCode?: string; application?: Application; error?: string }> {
+export async function createApplication(form: NewApplicationForm): Promise<{ success: boolean; applicationCode?: string; applicationId?: string; error?: string }> {
   try {
-    const applicationCode = await generateApplicationCode();
-    const dbData = {
-      ...formToDbFormat(form),
-      application_code: applicationCode,
-      is_draft: false,
-    };
-    
-    const { data, error } = await supabase
-      .from('applications')
-      .insert(dbData)
-      .select()
-      .maybeSingle();
-    
+    // La función genera el código y fija el estado en el servidor; solo se
+    // escriben las columnas que diligencia el solicitante (migración 00037).
+    const { data, error } = await supabase.rpc('submit_application', {
+      p_data: formToDbFormat(form),
+    });
+
     if (error) {
       console.error('Error al crear solicitud:', JSON.stringify(error));
-      return { success: false, error: `Error al crear la solicitud: ${error.message}` };
+      return { success: false, error: `Error al crear la solicitud: ${rpcMessage(error, 'error desconocido')}` };
     }
 
-    if (!data) {
+    const result = data as { id: string; application_code: string } | null;
+    if (!result?.application_code) {
       return { success: false, error: 'Error al crear la solicitud: no se obtuvo respuesta' };
     }
-    
-    return { 
-      success: true, 
-      applicationCode,
-      application: dbToApplication(data)
-    };
+
+    return { success: true, applicationCode: result.application_code, applicationId: result.id };
   } catch (err) {
     console.error('Error al crear solicitud:', err);
     return { success: false, error: 'Error al crear la solicitud' };
@@ -303,59 +247,29 @@ export async function createApplication(form: NewApplicationForm): Promise<{ suc
 }
 
 /**
- * Obtiene una solicitud por código (sin validación de documento)
- */
-export async function getApplicationByCode(
-  applicationCode: string
-): Promise<{ success: boolean; application?: Application; error?: string }> {
-  try {
-    const { data, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('application_code', applicationCode)
-      .maybeSingle();
-    
-    if (error) {
-      console.error('Error al obtener solicitud:', error);
-      return { success: false, error: 'Error al obtener la solicitud' };
-    }
-    
-    if (!data) {
-      return { success: false, error: 'Solicitud no encontrada' };
-    }
-    
-    return { success: true, application: dbToApplication(data) };
-  } catch (err) {
-    console.error('Error al obtener solicitud:', err);
-    return { success: false, error: 'Error al obtener la solicitud' };
-  }
-}
-
-/**
- * Obtiene una solicitud por código y cédula del estudiante
+ * Consulta pública: exige el código de la solicitud y el documento del
+ * estudiante (RPC get_application_public, migración 00037).
  */
 export async function getApplicationByCodeAndDocument(
   applicationCode: string,
   studentDocument: string
 ): Promise<{ success: boolean; application?: Application; error?: string }> {
   try {
-    const { data, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('application_code', applicationCode)
-      .eq('student_document_number', studentDocument)
-      .maybeSingle();
-    
+    const { data, error } = await supabase.rpc('get_application_public', {
+      p_code: applicationCode,
+      p_document: studentDocument,
+    });
+
     if (error) {
       console.error('Error al obtener solicitud:', error);
       return { success: false, error: 'Error al obtener la solicitud' };
     }
-    
+
     if (!data) {
       return { success: false, error: 'Solicitud no encontrada o datos incorrectos' };
     }
-    
-    return { success: true, application: dbToApplication(data) };
+
+    return { success: true, application: dbToApplication(data as Record<string, unknown>) };
   } catch (err) {
     console.error('Error al obtener solicitud:', err);
     return { success: false, error: 'Error al obtener la solicitud' };
@@ -620,74 +534,23 @@ export async function saveDraft(
   currentStep?: number
 ): Promise<{ success: boolean; draftCode?: string; error?: string }> {
   try {
-    let draftCode = existingDraftCode;
-    
-    // Si no hay código existente, generar uno nuevo con validación de unicidad
-    if (!draftCode) {
-      let code = generateDraftCode();
-      let attempts = 0;
-      const maxAttempts = 10;
-      
-      // Verificar que el código no exista en application_code NI en draft_code
-      while (attempts < maxAttempts) {
-        const { data, error } = await supabase
-          .from('applications')
-          .select('id')
-          .or(`application_code.eq.${code},draft_code.eq.${code}`)
-          .maybeSingle();
-        
-        if (error && error.code !== 'PGRST116') {
-          return { success: false, error: 'Error al validar código de borrador' };
-        }
-        
-        // Si no existe, usar este código
-        if (!data) {
-          draftCode = code;
-          break;
-        }
-        
-        // Si existe, generar uno nuevo
-        code = generateDraftCode();
-        attempts++;
-      }
-      
-      if (!draftCode) {
-        return { success: false, error: 'No se pudo generar un código único para el borrador' };
-      }
+    // Sin código: la función crea el borrador y genera el código en el servidor.
+    const { data, error } = await supabase.rpc('save_application_draft', {
+      p_draft_code: existingDraftCode ?? null,
+      p_data: formToDbFormatPartial(form),
+      p_step: currentStep || null,
+    });
+
+    if (error) {
+      console.error('[saveDraft] Error:', error.message, error.details, error.hint);
+      return { success: false, error: `Error al guardar el borrador: ${rpcMessage(error, 'error desconocido')}` };
     }
-    
-    const dbData = {
-      ...formToDbFormatPartial(form),
-      application_code: draftCode,
-      is_draft: true,
-      draft_code: draftCode,
-      status: 'borrador',
-      draft_current_step: currentStep || null,
-    };
 
-    if (existingDraftCode) {
-      // Actualizar borrador existente
-      const { error } = await supabase
-        .from('applications')
-        .update(dbData)
-        .eq('draft_code', existingDraftCode)
-        .eq('is_draft', true);
-
-      if (error) {
-        console.error('[saveDraft] Supabase update error:', error.message, error.details, error.hint);
-        return { success: false, error: `Error al actualizar el borrador: ${error.message}` };
-      }
-    } else {
-      // Crear nuevo borrador
-      const { error } = await supabase.from('applications').insert(dbData);
-
-      if (error) {
-        console.error('[saveDraft] Supabase insert error:', error.message, error.details, error.hint);
-        return { success: false, error: `Error al guardar el borrador: ${error.message}` };
-      }
+    if (!data) {
+      return { success: false, error: 'Error al guardar el borrador: no se obtuvo el código' };
     }
-    
-    return { success: true, draftCode };
+
+    return { success: true, draftCode: data as string };
   } catch (err) {
     console.error('[saveDraft] Exception:', err);
     return { success: false, error: 'Error al guardar el borrador' };
@@ -699,23 +562,20 @@ export async function saveDraft(
  */
 export async function getDraftByCode(draftCode: string): Promise<{ success: boolean; draft?: Record<string, unknown>; error?: string }> {
   try {
-    const { data, error } = await supabase
-      .from('applications')
-      .select('*')
-      .eq('draft_code', draftCode)
-      .eq('is_draft', true)
-      .maybeSingle();
-    
+    const { data, error } = await supabase.rpc('get_application_draft', {
+      p_draft_code: draftCode,
+    });
+
     if (error) {
       console.error('Error al recuperar borrador:', error);
       return { success: false, error: 'Error al recuperar el borrador' };
     }
-    
+
     if (!data) {
       return { success: false, error: 'Código de borrador no encontrado' };
     }
-    
-    return { success: true, draft: data };
+
+    return { success: true, draft: data as Record<string, unknown> };
   } catch (err) {
     console.error('Error al recuperar borrador:', err);
     return { success: false, error: 'Error al recuperar el borrador' };
@@ -773,36 +633,24 @@ export async function finalizeDraft(
       };
     }
     
-    const applicationCode = await generateApplicationCode();
-    const dbData = formToDbFormat(form);
-    
-    const { data, error } = await supabase
-      .from('applications')
-      .update({
-        ...dbData,
-        application_code: applicationCode,
-        is_draft: false,
-        draft_code: null,
-        draft_current_step: null,
-        status: 'en_revision',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('draft_code', draftCode)
-      .eq('is_draft', true)
-      .select('id')
-      .maybeSingle();
-    
+    // La función escribe los datos, asigna un código de solicitud nuevo y pasa
+    // el estado a en_revision en el servidor (migración 00037).
+    const { data, error } = await supabase.rpc('finalize_application_draft', {
+      p_draft_code: draftCode,
+      p_data: formToDbFormat(form),
+    });
+
     if (error) {
       console.error('[finalizeDraft] Error Supabase:', JSON.stringify(error));
-      return { success: false, error: `Error al finalizar el borrador: ${error.message}` };
+      return { success: false, error: `Error al finalizar el borrador: ${rpcMessage(error, 'error desconocido')}` };
     }
 
-    if (!data) {
-      console.error('[finalizeDraft] No se encontró el borrador con código:', draftCode);
+    const result = data as { id: string; application_code: string } | null;
+    if (!result?.application_code) {
       return { success: false, error: 'No se encontró el borrador o ya fue finalizado anteriormente' };
     }
-    
-    return { success: true, applicationCode, applicationId: data.id };
+
+    return { success: true, applicationCode: result.application_code, applicationId: result.id };
   } catch (err) {
     console.error('[finalizeDraft] Excepción no controlada:', err);
     return { success: false, error: 'Error inesperado al finalizar el borrador' };
