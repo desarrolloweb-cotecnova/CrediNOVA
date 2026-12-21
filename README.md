@@ -73,6 +73,12 @@ Ver `.env.example`. Nunca se debe commitear el archivo `.env` (está en `.gitign
 └── vite.config.ts
 ```
 
+## Documentación completa
+
+Funcionamiento del sistema (flujos, estados, roles, base de datos, RLS, Edge
+Functions, correos y despliegue), con capturas de pantalla:
+[`docs/DOCUMENTACION.md`](./docs/DOCUMENTACION.md).
+
 ## Migración y despliegue
 
 El procedimiento completo para configurar Supabase, Google OAuth, MFA y Vercel
