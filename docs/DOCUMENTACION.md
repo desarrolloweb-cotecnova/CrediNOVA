@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00035 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00038 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -287,7 +287,8 @@ proceso y los botones *Solicitar Crédito* y *Consultar Solicitud*.
 ![Formulario de nueva solicitud — paso 1](./capturas/02-nueva-solicitud.png)
 
 Desde la landing, *Solicitar crédito* abre `StartApplicationDialog`, que ofrece
-**nueva solicitud** o **recuperar borrador**. El formulario
+**nueva solicitud**, **recuperar borrador** o **retomar el crédito anterior**
+(ver [§7.3](#73-retomar-los-datos-de-un-crédito-anterior)). El formulario
 (`NewApplicationPage`, validado con zod) tiene 6 pasos:
 
 | Paso | Componente | Contenido |
@@ -347,14 +348,31 @@ En cualquier paso se puede **guardar borrador** (`saveDraft()`): la fila se
 guarda con `is_draft = true`, `status = 'borrador'`, un `draft_code` y el paso
 actual (`draft_current_step`). El estudiante recibe el correo
 `borrador_guardado` con el código. Para continuar, ingresa el código (diálogo de
-inicio, o la página `/solicitud/recuperar-borrador`, que hoy tiene un fallo: ver
-[§20](#20-limitaciones-conocidas-y-pendientes)): los datos se cargan en
+inicio, o la página `/solicitud/recuperar-borrador`): los datos se cargan en
 `sessionStorage` y el formulario retoma el paso guardado. Un borrador
 `cancelado` no se puede recuperar.
 
 ![Recuperar borrador](./capturas/04-recuperar-borrador.png)
 
-### 7.3 Consultar el estado
+### 7.3 Retomar los datos de un crédito anterior
+
+Tercera opción del diálogo de inicio (`PreviousCreditForm`). Inicia una
+**solicitud nueva** con las secciones A y B de un crédito ya aprobado:
+
+1. Se pide tipo, número y fecha de expedición del documento del **estudiante** y
+   del **deudor solidario**. Los seis datos deben coincidir con los registrados;
+   en los números se ignoran puntos, espacios y guiones.
+2. La función `get_previous_credit_data()` busca la solicitud más reciente en
+   `aprobado`, `pendiente_firma` o `matricula_autorizada` creada en los
+   **últimos 10 meses** (así se interpreta "semestre anterior"; el plazo se cambia
+   en esa función). Si no hay coincidencia, el mensaje no indica qué dato falló.
+3. El formulario abre en el paso 1 con A y B diligenciadas y editables. Las
+   secciones C a F quedan vacías. El crédito anterior no se modifica.
+
+El valor del semestre se toma del **valor vigente** del programa. Si el programa
+ya no está activo, el campo queda vacío y el estudiante debe elegir otro.
+
+### 7.4 Consultar el estado
 
 `/solicitud/consultar` pide código + documento del estudiante y lleva a
 `/solicitud/:codigo`.
@@ -728,6 +746,8 @@ auditoría).
 | `handle_new_internal_user()` | Trigger en `auth.users` | Crea el perfil interno (ver [§5](#5-usuarios-y-roles)). |
 | `is_admin()`, `is_active_admin()`, `can_manage_verifications()`, `current_internal_role()` | Helpers RLS | Consultan el rol del usuario autenticado. |
 | `apply_special_plan()`, `review_special_plan()` | RPC `SECURITY DEFINER` | Plan Especial. |
+| `get_previous_credit_data()` | RPC `SECURITY DEFINER` (pública) | Devuelve las secciones A y B del último crédito aprobado (ver [§7.3](#73-retomar-los-datos-de-un-crédito-anterior)). |
+| `save_application_draft()`, `submit_application()`, `get_application_draft()`, `get_application_status()` | RPC `SECURITY DEFINER` (públicas) | Único acceso del público a `applications`: guardar borrador, enviar, recuperar por código y consultar por código + documento. Solo aceptan y devuelven campos del formulario; el estado y el código los fija la base de datos. |
 | `guard_special_plan()` | Trigger en `applications` | Protege el Plan Especial. |
 | Trigger de auditoría | Trigger en `applications` | Escribe `application_change_log`. |
 | `update_updated_at_column()` | Trigger | Mantiene `updated_at`. |
@@ -743,6 +763,9 @@ auditoría).
 | 00028–00029 | Funciones de monitoreo y job `pg_cron` (no evita la pausa por sí solo). |
 | 00030–00034 | Roles `admin`/`rector`, rector = admin, Google → inactivo por defecto, restricción de funciones de monitoreo. |
 | 00035 | Plan Especial y auditoría de cambios. |
+| 00036 | Retomar los datos de un crédito anterior. |
+| 00037 | Funciones para los flujos públicos de solicitudes. |
+| 00038 | Cierre del acceso público directo a `applications` y `otps`, y del autoregistro en `internal_users`. **Va después de publicar el frontend** (ver [§18](#18-despliegue-y-operación)). |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
@@ -753,8 +776,12 @@ auditoría).
 
 RLS está activo en todas las tablas. En resumen:
 
-- El público solo interviene en crear, consultar y continuar solicitudes, y en
-  leer los catálogos del formulario.
+- El público (`anon`) no tiene acceso directo a `applications` ni a `otps`. Crea,
+  consulta y continúa solicitudes solo por medio de funciones RPC que exigen el
+  código (y el documento, en la consulta). Directamente solo lee los catálogos
+  del formulario.
+- **No agregar políticas para `anon` sobre `applications`:** una política no puede
+  comprobar qué código escribió el usuario, así que expondría todas las filas.
 - La gestión de solicitudes, verificaciones, historiales y usuarios está pensada para el
   personal interno, según su rol.
 - El bucket `public-documents` es de lectura pública.
@@ -837,7 +864,7 @@ funciones devuelven `{ success, data?, error? }` y registran el error en consola
 
 | Archivo | Funciones principales |
 |---|---|
-| `applications.ts` | `createApplication`, `saveDraft`, `getDraftByCode`, `finalizeDraft`, `getApplicationByCodeAndDocument`, `getApplicationById`, `updateApplicationStatus`, `canTransitionStatus`, `cancelApplication`, `saveZapSignSendLink`, `saveZapSignLink`, `saveAmortization`, `updateApplicationData`, `applySpecialPlan`, `reviewSpecialPlan`, `getApplicationChangeLog`, `requestDeletion`, `rejectDeletion`, `deleteApplication`, `getApplicationsForReport`. Convierte entre camelCase (TS) y snake_case (BD) con `formToDbFormat` / `dbToApplication`. |
+| `applications.ts` | `createApplication`, `saveDraft`, `getDraftByCode`, `getPreviousCreditData`, `finalizeDraft`, `getApplicationByCodeAndDocument`, `getApplicationById`, `updateApplicationStatus`, `canTransitionStatus`, `cancelApplication`, `saveZapSignSendLink`, `saveZapSignLink`, `saveAmortization`, `updateApplicationData`, `applySpecialPlan`, `reviewSpecialPlan`, `getApplicationChangeLog`, `requestDeletion`, `rejectDeletion`, `deleteApplication`, `getApplicationsForReport`. Convierte entre camelCase (TS) y snake_case (BD) con `formToDbFormat` / `dbToApplication`. |
 | `verifications.ts` | `saveVerification`, `getVerifications`, `saveStatusHistory`, `getStatusHistory`, `checkAllVerificationsMet`, `hasAnyNonCompliant`, `hasRectorPending`, `SECTION_LABELS`. |
 | `emailService.ts` | `notifyDraftSaved`, `notifyApplicationSubmitted`, `notifyStatusChange`, `notifyRectorRequired`. |
 | `users.ts` | `getAllUsers`, `createUser`, `updateUser`, `deleteUser`, `isAdministrator`. |
@@ -861,6 +888,13 @@ muestran tal cual al usuario.
 - **Frontend:** Vercel importa el repo; build `vite build` → `dist/`. Todas las
   rutas salvo `/api/*` se reescriben a `index.html` (SPA).
 - **Base de datos:** `supabase link` + `supabase db push`.
+- **Orden para las migraciones 00036 a 00038** (sin interrumpir el servicio):
+  1. Ejecutar la 00036 y la 00037 (SQL Editor de Supabase). El sitio actual sigue igual.
+  2. Publicar el frontend en Vercel y probar guardar, recuperar, enviar y consultar.
+  3. Ejecutar la 00038. Quien tenga abierto el formulario anterior deberá recargarlo.
+
+  `supabase db push` las aplicaría todas de una vez: usarlo solo después del
+  paso 3, para registrarlas (las tres se pueden ejecutar de nuevo sin problema).
 - **Funciones:** `supabase functions deploy` + `supabase secrets set`.
 - **Auth:** proveedor Google activo, Email desactivado, TOTP habilitado, Site
   URL y Redirect URLs (`/auth/callback`) de producción, previews y localhost.
@@ -912,9 +946,6 @@ Puntos detectados al revisar el código, útiles para priorizar mejoras:
   `AuthContext.tsx`, un segundo evento de sesión del mismo usuario pone
   `loading = false` antes de que cargue el perfil. Afecta, por ejemplo, el enlace a
   la solicitud que recibe el Rector por correo.
-- **Recuperar borrador desde `/solicitud/recuperar-borrador` no abre el formulario:**
-  `RecoverDraftPage.tsx:41` navega a `/new-application`, ruta que no existe, y
-  termina en la página de inicio. El diálogo de inicio sí funciona con la ruta correcta.
 - **Falta `public/images/brand/cotecnova-logo.svg`:** el logo sale roto en la
   autorización de matrícula, que se entrega al estudiante.
 
