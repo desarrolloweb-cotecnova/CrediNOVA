@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00035 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00036 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -287,7 +287,8 @@ proceso y los botones *Solicitar Crédito* y *Consultar Solicitud*.
 ![Formulario de nueva solicitud — paso 1](./capturas/02-nueva-solicitud.png)
 
 Desde la landing, *Solicitar crédito* abre `StartApplicationDialog`, que ofrece
-**nueva solicitud** o **recuperar borrador**. El formulario
+**nueva solicitud**, **recuperar borrador** o **retomar el crédito anterior**
+(ver [§7.3](#73-retomar-los-datos-de-un-crédito-anterior)). El formulario
 (`NewApplicationPage`, validado con zod) tiene 6 pasos:
 
 | Paso | Componente | Contenido |
@@ -354,7 +355,25 @@ inicio, o la página `/solicitud/recuperar-borrador`, que hoy tiene un fallo: ve
 
 ![Recuperar borrador](./capturas/04-recuperar-borrador.png)
 
-### 7.3 Consultar el estado
+### 7.3 Retomar los datos de un crédito anterior
+
+Tercera opción del diálogo de inicio (`PreviousCreditForm`). Inicia una
+**solicitud nueva** con las secciones A y B de un crédito ya aprobado:
+
+1. Se pide tipo, número y fecha de expedición del documento del **estudiante** y
+   del **deudor solidario**. Los seis datos deben coincidir con los registrados;
+   en los números se ignoran puntos, espacios y guiones.
+2. La función `get_previous_credit_data()` busca la solicitud más reciente en
+   `aprobado`, `pendiente_firma` o `matricula_autorizada` creada en los
+   **últimos 10 meses** (así se interpreta "semestre anterior"; el plazo se cambia
+   en esa función). Si no hay coincidencia, el mensaje no indica qué dato falló.
+3. El formulario abre en el paso 1 con A y B diligenciadas y editables. Las
+   secciones C a F quedan vacías. El crédito anterior no se modifica.
+
+El valor del semestre se toma del **valor vigente** del programa. Si el programa
+ya no está activo, el campo queda vacío y el estudiante debe elegir otro.
+
+### 7.4 Consultar el estado
 
 `/solicitud/consultar` pide código + documento del estudiante y lleva a
 `/solicitud/:codigo`.
@@ -728,6 +747,7 @@ auditoría).
 | `handle_new_internal_user()` | Trigger en `auth.users` | Crea el perfil interno (ver [§5](#5-usuarios-y-roles)). |
 | `is_admin()`, `is_active_admin()`, `can_manage_verifications()`, `current_internal_role()` | Helpers RLS | Consultan el rol del usuario autenticado. |
 | `apply_special_plan()`, `review_special_plan()` | RPC `SECURITY DEFINER` | Plan Especial. |
+| `get_previous_credit_data()` | RPC `SECURITY DEFINER` (pública) | Devuelve las secciones A y B del último crédito aprobado (ver [§7.3](#73-retomar-los-datos-de-un-crédito-anterior)). |
 | `guard_special_plan()` | Trigger en `applications` | Protege el Plan Especial. |
 | Trigger de auditoría | Trigger en `applications` | Escribe `application_change_log`. |
 | `update_updated_at_column()` | Trigger | Mantiene `updated_at`. |
@@ -743,6 +763,7 @@ auditoría).
 | 00028–00029 | Funciones de monitoreo y job `pg_cron` (no evita la pausa por sí solo). |
 | 00030–00034 | Roles `admin`/`rector`, rector = admin, Google → inactivo por defecto, restricción de funciones de monitoreo. |
 | 00035 | Plan Especial y auditoría de cambios. |
+| 00036 | Retomar los datos de un crédito anterior. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
@@ -837,7 +858,7 @@ funciones devuelven `{ success, data?, error? }` y registran el error en consola
 
 | Archivo | Funciones principales |
 |---|---|
-| `applications.ts` | `createApplication`, `saveDraft`, `getDraftByCode`, `finalizeDraft`, `getApplicationByCodeAndDocument`, `getApplicationById`, `updateApplicationStatus`, `canTransitionStatus`, `cancelApplication`, `saveZapSignSendLink`, `saveZapSignLink`, `saveAmortization`, `updateApplicationData`, `applySpecialPlan`, `reviewSpecialPlan`, `getApplicationChangeLog`, `requestDeletion`, `rejectDeletion`, `deleteApplication`, `getApplicationsForReport`. Convierte entre camelCase (TS) y snake_case (BD) con `formToDbFormat` / `dbToApplication`. |
+| `applications.ts` | `createApplication`, `saveDraft`, `getDraftByCode`, `getPreviousCreditData`, `finalizeDraft`, `getApplicationByCodeAndDocument`, `getApplicationById`, `updateApplicationStatus`, `canTransitionStatus`, `cancelApplication`, `saveZapSignSendLink`, `saveZapSignLink`, `saveAmortization`, `updateApplicationData`, `applySpecialPlan`, `reviewSpecialPlan`, `getApplicationChangeLog`, `requestDeletion`, `rejectDeletion`, `deleteApplication`, `getApplicationsForReport`. Convierte entre camelCase (TS) y snake_case (BD) con `formToDbFormat` / `dbToApplication`. |
 | `verifications.ts` | `saveVerification`, `getVerifications`, `saveStatusHistory`, `getStatusHistory`, `checkAllVerificationsMet`, `hasAnyNonCompliant`, `hasRectorPending`, `SECTION_LABELS`. |
 | `emailService.ts` | `notifyDraftSaved`, `notifyApplicationSubmitted`, `notifyStatusChange`, `notifyRectorRequired`. |
 | `users.ts` | `getAllUsers`, `createUser`, `updateUser`, `deleteUser`, `isAdministrator`. |

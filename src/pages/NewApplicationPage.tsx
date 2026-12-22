@@ -128,6 +128,78 @@ const applicationSchema = z.object({
 
 type ApplicationFormData = z.infer<typeof applicationSchema>;
 
+/**
+ * Mapea las secciones A (estudiante) y B (deudor solidario) de una fila de
+ * `applications` (snake_case) a los campos del formulario (camelCase).
+ */
+function personalSectionsFromDb(row: Record<string, any>): Partial<ApplicationFormData> {
+  return {
+    // Deudor Solidario
+    cosignerFullName: row.cosigner_full_name || '',
+    cosignerDocumentType: row.cosigner_document_type || 'CC',
+    cosignerDocumentNumber: row.cosigner_document_number || '',
+    cosignerDocumentExpeditionDate: row.cosigner_document_expedition_date || '',
+    cosignerBirthDate: row.cosigner_birth_date || '',
+    cosignerGender: row.cosigner_gender || '',
+    cosignerMaritalStatus: row.cosigner_marital_status || '',
+    cosignerDependents: row.cosigner_dependents || 0,
+    cosignerAddress: row.cosigner_address || '',
+    cosignerNeighborhood: row.cosigner_neighborhood || '',
+    cosignerCity: row.cosigner_city || '',
+    cosignerDepartment: row.cosigner_department || '',
+    cosignerEducationLevel: row.cosigner_education_level as EducationLevel || 'Secundaria',
+    cosignerPhone: row.cosigner_phone || '',
+    cosignerEmail: row.cosigner_email || '',
+    cosignerOccupation: row.cosigner_occupation as Occupation || 'Empleado',
+    cosignerSpouseName: row.cosigner_spouse_name || '',
+    cosignerSpouseCompany: row.cosigner_spouse_company || '',
+    cosignerSpouseCompanyAddress: row.cosigner_spouse_company_address || '',
+    cosignerSpouseCompanyPhone: row.cosigner_spouse_company_phone || '',
+    cosignerCompany: row.cosigner_company || '',
+    cosignerCompanyAddress: row.cosigner_company_address || '',
+    cosignerCompanyCity: row.cosigner_company_city || '',
+    cosignerCompanyPhone: row.cosigner_company_phone || '',
+    cosignerPosition: row.cosigner_position || '',
+    cosignerCompanyExtension: row.cosigner_company_extension || '',
+    cosignerContractType: (row.cosigner_contract_type as ContractType) || undefined,
+    cosignerHireDate: row.cosigner_hire_date || '',
+    cosignerIncome: row.cosigner_income || 0,
+    cosignerMonthlyExpenses: row.cosigner_monthly_expenses || 0,
+    cosignerFamilyReferenceName: row.cosigner_family_reference_name || '',
+    cosignerFamilyReferencePhone: row.cosigner_family_reference_phone || '',
+    cosignerPersonalReferenceName: row.cosigner_personal_reference_name || '',
+    cosignerPersonalReferencePhone: row.cosigner_personal_reference_phone || '',
+    cosignerCommercialReferenceName: row.cosigner_commercial_reference_name || '',
+    cosignerCommercialReferencePhone: row.cosigner_commercial_reference_phone || '',
+    cosignerMainSupplierName: row.cosigner_main_supplier_name || '',
+    cosignerMainSupplierPhone: row.cosigner_main_supplier_phone || '',
+    cosignerMainClientName: row.cosigner_main_client_name || '',
+    cosignerMainClientPhone: row.cosigner_main_client_phone || '',
+
+    // Estudiante
+    studentFullName: row.student_full_name || '',
+    studentDocumentType: row.student_document_type || 'CC',
+    studentDocumentNumber: row.student_document_number || '',
+    studentDocumentExpeditionDate: row.student_document_expedition_date || '',
+    studentBirthDate: row.student_birth_date || '',
+    studentPhone: row.student_phone || '',
+    studentEmail: row.student_email || '',
+    studentAddress: row.student_address || '',
+    studentNeighborhood: row.student_neighborhood || '',
+    studentCity: row.student_city || 'Cartago',
+    studentDepartment: row.student_department || 'Valle del Cauca',
+    studentProgram: row.student_program || '',
+    studentSemester: row.student_semester || '',
+    studentShift: row.student_shift || 'Diurna',
+    studentWorks: row.student_works || false,
+    studentCompanyName: row.student_company_name || '',
+    studentSalary: row.student_salary || 0,
+    studentCompanyAddress: row.student_company_address || '',
+    studentCompanyPhone: row.student_company_phone || '',
+    studentRelationshipToCosigner: row.student_relationship_to_cosigner || '',
+  };
+}
+
 export default function NewApplicationPage() {
   const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState(1);
@@ -135,6 +207,7 @@ export default function NewApplicationPage() {
   const [showConfirmationDialog, setShowConfirmationDialog] = useState(false);
   const [applicationCode, setApplicationCode] = useState('');
   const [draftCode, setDraftCode] = useState('');
+  const [fromPreviousCredit, setFromPreviousCredit] = useState(false);
   
   const form = useForm<ApplicationFormData>({
     resolver: zodResolver(applicationSchema),
@@ -168,7 +241,7 @@ export default function NewApplicationPage() {
   useEffect(() => {
     const draftData = sessionStorage.getItem('draftData');
     const savedDraftCode = sessionStorage.getItem('draftCode');
-    const savedStep = sessionStorage.getItem('draftCurrentStep');
+    const previousCreditData = sessionStorage.getItem('previousCreditData');
     
     // Caso 1: Recuperación completa desde RecoverDraftPage
     if (draftData && savedDraftCode) {
@@ -180,70 +253,8 @@ export default function NewApplicationPage() {
         
         // Mapear los datos del borrador (formato snake_case de DB) al formato del formulario (camelCase)
         form.reset({
-          // Deudor Solidario
-          cosignerFullName: parsedData.cosigner_full_name || '',
-          cosignerDocumentType: parsedData.cosigner_document_type || 'CC',
-          cosignerDocumentNumber: parsedData.cosigner_document_number || '',
-          cosignerDocumentExpeditionDate: parsedData.cosigner_document_expedition_date || '',
-          cosignerBirthDate: parsedData.cosigner_birth_date || '',
-          cosignerGender: parsedData.cosigner_gender || '',
-          cosignerMaritalStatus: parsedData.cosigner_marital_status || '',
-          cosignerDependents: parsedData.cosigner_dependents || 0,
-          cosignerAddress: parsedData.cosigner_address || '',
-          cosignerNeighborhood: parsedData.cosigner_neighborhood || '',
-          cosignerCity: parsedData.cosigner_city || '',
-          cosignerDepartment: parsedData.cosigner_department || '',
-          cosignerEducationLevel: parsedData.cosigner_education_level as EducationLevel || 'Secundaria',
-          cosignerPhone: parsedData.cosigner_phone || '',
-          cosignerEmail: parsedData.cosigner_email || '',
-          cosignerOccupation: parsedData.cosigner_occupation as Occupation || 'Empleado',
-          cosignerSpouseName: parsedData.cosigner_spouse_name || '',
-          cosignerSpouseCompany: parsedData.cosigner_spouse_company || '',
-          cosignerSpouseCompanyAddress: parsedData.cosigner_spouse_company_address || '',
-          cosignerSpouseCompanyPhone: parsedData.cosigner_spouse_company_phone || '',
-          cosignerCompany: parsedData.cosigner_company || '',
-          cosignerCompanyAddress: parsedData.cosigner_company_address || '',
-          cosignerCompanyCity: parsedData.cosigner_company_city || '',
-          cosignerCompanyPhone: parsedData.cosigner_company_phone || '',
-          cosignerPosition: parsedData.cosigner_position || '',
-          cosignerCompanyExtension: parsedData.cosigner_company_extension || '',
-          cosignerContractType: (parsedData.cosigner_contract_type as ContractType) || undefined,
-          cosignerHireDate: parsedData.cosigner_hire_date || '',
-          cosignerIncome: parsedData.cosigner_income || 0,
-          cosignerMonthlyExpenses: parsedData.cosigner_monthly_expenses || 0,
-          cosignerFamilyReferenceName: parsedData.cosigner_family_reference_name || '',
-          cosignerFamilyReferencePhone: parsedData.cosigner_family_reference_phone || '',
-          cosignerPersonalReferenceName: parsedData.cosigner_personal_reference_name || '',
-          cosignerPersonalReferencePhone: parsedData.cosigner_personal_reference_phone || '',
-          cosignerCommercialReferenceName: parsedData.cosigner_commercial_reference_name || '',
-          cosignerCommercialReferencePhone: parsedData.cosigner_commercial_reference_phone || '',
-          cosignerMainSupplierName: parsedData.cosigner_main_supplier_name || '',
-          cosignerMainSupplierPhone: parsedData.cosigner_main_supplier_phone || '',
-          cosignerMainClientName: parsedData.cosigner_main_client_name || '',
-          cosignerMainClientPhone: parsedData.cosigner_main_client_phone || '',
-          
-          // Estudiante
-          studentFullName: parsedData.student_full_name || '',
-          studentDocumentType: parsedData.student_document_type || 'CC',
-          studentDocumentNumber: parsedData.student_document_number || '',
-          studentDocumentExpeditionDate: parsedData.student_document_expedition_date || '',
-          studentBirthDate: parsedData.student_birth_date || '',
-          studentPhone: parsedData.student_phone || '',
-          studentEmail: parsedData.student_email || '',
-          studentAddress: parsedData.student_address || '',
-          studentNeighborhood: parsedData.student_neighborhood || '',
-          studentCity: parsedData.student_city || 'Cartago',
-          studentDepartment: parsedData.student_department || 'Valle del Cauca',
-          studentProgram: parsedData.student_program || '',
-          studentSemester: parsedData.student_semester || '',
-          studentShift: parsedData.student_shift || 'Diurna',
-          studentWorks: parsedData.student_works || false,
-          studentCompanyName: parsedData.student_company_name || '',
-          studentSalary: parsedData.student_salary || 0,
-          studentCompanyAddress: parsedData.student_company_address || '',
-          studentCompanyPhone: parsedData.student_company_phone || '',
-          studentRelationshipToCosigner: parsedData.student_relationship_to_cosigner || '',
-          
+          ...personalSectionsFromDb(parsedData),
+
           // Pago estudio de crédito
           creditStudyReceiptNumber: parsedData.credit_study_receipt_number || '',
           creditStudyPaymentDate: parsedData.credit_study_payment_date || '',
@@ -308,6 +319,21 @@ export default function NewApplicationPage() {
       };
       
       autoRecover();
+    }
+    // Caso 3: Solicitud nueva con las secciones A y B de un crédito anterior
+    else if (previousCreditData) {
+      sessionStorage.removeItem('previousCreditData');
+      try {
+        form.reset({
+          ...form.getValues(),
+          ...personalSectionsFromDb(JSON.parse(previousCreditData)),
+        });
+        setFromPreviousCredit(true);
+        toast.success('Se cargaron los datos de su crédito anterior.');
+      } catch (error) {
+        console.error('Error al cargar el crédito anterior:', error);
+        toast.error('Error al cargar los datos del crédito anterior');
+      }
     }
   }, [form]);
 
@@ -650,6 +676,19 @@ export default function NewApplicationPage() {
               </div>
             )}
             
+            {/* Aviso: datos precargados de un crédito anterior */}
+            {fromPreviousCredit && currentStep <= 2 && (
+              <div className="mb-4 p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg flex items-start gap-3">
+                <Info className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <p className="text-sm text-blue-900 dark:text-blue-100 text-pretty">
+                  Estos datos provienen de su crédito anterior. Revíselos y actualice lo que haya cambiado
+                  {currentStep === 1
+                    ? ', en especial el semestre que va a cursar, la jornada y los datos de contacto.'
+                    : ', en especial la información laboral, los ingresos y los datos de contacto.'}
+                </p>
+              </div>
+            )}
+
             {/* Pestañas de navegación por pasos */}
             {(() => {
               // Campos requeridos por paso (para detectar si está incompleto)

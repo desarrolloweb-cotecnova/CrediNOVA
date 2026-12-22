@@ -22,6 +22,19 @@ export default function StudentSection({ form }: StudentSectionProps) {
       try {
         const data = await getAcademicPrograms(true);
         setPrograms(data);
+
+        // Programa precargado (crédito anterior o borrador): el valor del semestre
+        // solo se llena al elegir programa, así que se completa con el valor vigente.
+        const currentProgram = form.getValues('studentProgram');
+        if (currentProgram && data.length > 0) {
+          const program = data.find(p => p.name === currentProgram);
+          if (!program) {
+            // Ya no se ofrece: el estudiante debe elegir otro
+            form.setValue('studentProgram', '');
+          } else if (!form.getValues('semesterValue')) {
+            form.setValue('semesterValue', program.tuitionAmount);
+          }
+        }
       } catch (error) {
         console.error('Error al cargar programas:', error);
       } finally {
@@ -29,9 +42,13 @@ export default function StudentSection({ form }: StudentSectionProps) {
       }
     }
     loadPrograms();
-  }, []);
+  }, [form]);
 
   const handleProgramChange = (programName: string) => {
+    // Radix Select emite '' si el valor precargado aún no está entre las opciones
+    // (la lista se carga de forma asíncrona): ignorarlo para no borrar el programa.
+    if (!programName) return;
+
     form.setValue('studentProgram', programName);
     
     // Encontrar el programa seleccionado y actualizar el valor del semestre
@@ -76,7 +93,7 @@ export default function StudentSection({ form }: StudentSectionProps) {
             render={({ field }) => (
               <FormItem>
                 <FormLabel>Tipo Doc. *</FormLabel>
-                <Select onValueChange={field.onChange} defaultValue={field.value}>
+                <Select onValueChange={field.onChange} value={field.value ?? ''}>
                   <FormControl>
                     <SelectTrigger>
                       <SelectValue placeholder="Tipo" />
@@ -225,7 +242,7 @@ export default function StudentSection({ form }: StudentSectionProps) {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Programa en el que se Matricula *</FormLabel>
-              <Select onValueChange={handleProgramChange} defaultValue={field.value} disabled={loadingPrograms}>
+              <Select onValueChange={handleProgramChange} value={field.value ?? ''} disabled={loadingPrograms}>
                 <FormControl>
                   <SelectTrigger>
                     <SelectValue placeholder={loadingPrograms ? "Cargando..." : "Seleccione un programa"} />
@@ -264,7 +281,7 @@ export default function StudentSection({ form }: StudentSectionProps) {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Jornada *</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+              <Select onValueChange={field.onChange} value={field.value ?? ''}>
                 <FormControl>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccione" />

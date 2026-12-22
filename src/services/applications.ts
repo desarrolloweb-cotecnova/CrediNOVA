@@ -723,6 +723,44 @@ export async function getDraftByCode(draftCode: string): Promise<{ success: bool
 }
 
 /**
+ * Obtiene las secciones A (estudiante) y B (deudor solidario) del último crédito
+ * aprobado del semestre anterior. La búsqueda y la validación de identidad se
+ * hacen en la base de datos (función get_previous_credit_data).
+ */
+export async function getPreviousCreditData(params: {
+  studentDocumentType: string;
+  studentDocumentNumber: string;
+  studentDocumentExpeditionDate: string;
+  cosignerDocumentType: string;
+  cosignerDocumentNumber: string;
+  cosignerDocumentExpeditionDate: string;
+}): Promise<{ success: boolean; data?: Record<string, unknown>; error?: string }> {
+  const { data, error } = await supabase.rpc('get_previous_credit_data', {
+    p_student_document_type: params.studentDocumentType,
+    p_student_document_number: params.studentDocumentNumber,
+    p_student_document_expedition_date: params.studentDocumentExpeditionDate,
+    p_cosigner_document_type: params.cosignerDocumentType,
+    p_cosigner_document_number: params.cosignerDocumentNumber,
+    p_cosigner_document_expedition_date: params.cosignerDocumentExpeditionDate,
+  });
+
+  if (error) {
+    console.error('[getPreviousCreditData] Error:', error);
+    return { success: false, error: 'No fue posible consultar el crédito anterior. Intente de nuevo.' };
+  }
+
+  if (!data) {
+    return {
+      success: false,
+      error:
+        'No se encontró un crédito aprobado del semestre anterior con esos datos. Verifique que coincidan con los de esa solicitud, o inicie una nueva solicitud.',
+    };
+  }
+
+  return { success: true, data };
+}
+
+/**
  * Convierte un borrador en solicitud final
  * Valida que todos los campos requeridos estén completos
  */
