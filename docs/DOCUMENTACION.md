@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00038 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00039 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -766,6 +766,7 @@ auditoría).
 | 00036 | Retomar los datos de un crédito anterior. |
 | 00037 | Funciones para los flujos públicos de solicitudes. |
 | 00038 | Cierre del acceso público directo a `applications` y `otps`, y del autoregistro en `internal_users`. **Va después de publicar el frontend** (ver [§18](#18-despliegue-y-operación)). |
+| 00039 | Solo el personal interno activo modifica programas, matrículas y costos; cierre de `payment_plans` y `phone_validations`. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
@@ -780,6 +781,8 @@ RLS está activo en todas las tablas. En resumen:
   consulta y continúa solicitudes solo por medio de funciones RPC que exigen el
   código (y el documento, en la consulta). Directamente solo lee los catálogos
   del formulario.
+- Programas académicos y costos del estudio: lectura pública; solo un perfil interno
+  **activo** (admin, rector o gestor) los crea, edita o elimina.
 - **No agregar políticas para `anon` sobre `applications`:** una política no puede
   comprobar qué código escribió el usuario, así que expondría todas las filas.
 - La gestión de solicitudes, verificaciones, historiales y usuarios está pensada para el
