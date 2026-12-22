@@ -36,9 +36,9 @@ export default function RecoverDraftPage() {
         sessionStorage.setItem('draftCode', draftCode.trim().toUpperCase());
         
         const step = result.draft.draft_current_step || 1;
-        const totalSteps = 7;
+        const totalSteps = 6;
         toast.success(`Borrador ${draftCode.trim().toUpperCase()} cargado. Continuando en el paso ${step} de ${totalSteps}.`);
-        navigate('/new-application');
+        navigate('/solicitud/nueva');
       } else {
         toast.error(result.error || 'Código de borrador no encontrado');
       }
