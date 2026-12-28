@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00039 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00040 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -522,6 +522,8 @@ guardar una verificación o la amortización, y una vez al abrir la solicitud:
 
 1. Si **todas** las secciones están en `cumple` o `autorizado_rector`:
    - con Plan Especial pendiente del Rector → se queda en `en_revision`;
+   - con la novedad *un solo deudor* pendiente, o si el deudor solidario es el
+     mismo estudiante sin autorización del Rector → se queda en `en_revision`;
    - con amortización completa (si hay cuotas: cada fila con fecha y valor > 0) → **`aprobado`**;
    - sin amortización completa → se queda en `en_revision` con aviso.
 2. Si alguna sección está en `no_cumple` → **`requiere_ajustes`**.
@@ -543,6 +545,23 @@ Al asignar el Plan Especial se borra la amortización para diligenciarla de nuev
 
 ![Detalle — plan y tabla de amortización](./capturas/11c-detalle-plan-amortizacion.png)
 
+**Novedad *un solo deudor* (Sección B).** Para las solicitudes que rectoría
+autoriza solo con el estudiante, que en el formulario repite sus datos como
+deudor solidario. `SingleDebtorPanel` avisa si ambos documentos coinciden:
+
+- Cualquier usuario interno la solicita con una justificación
+  (`request_single_debtor`): queda pendiente y se envía correo al Rector. Si la
+  registra el Rector, queda autorizada de inmediato.
+- Solo el Rector decide (`review_single_debtor`). Al autorizar, la Sección B queda
+  *Autorizado por Rector*; al rechazar, queda *No cumple* y la solicitud pasa a
+  `requiere_ajustes`.
+- Admin o rector pueden retirarla (`remove_single_debtor`); la Sección B se
+  verifica de nuevo.
+- Se puede usar hasta antes de enviar a firma (también en `aprobado`).
+
+Autorizada, los documentos salen con una sola firma, no se envían correos de
+deudor solidario y la consulta pública solo menciona la firma del estudiante.
+
 **Historiales.** Al final quedan los cambios de estado y cada dato editado, con
 su valor anterior, el nuevo y quién lo cambió.
 
@@ -553,10 +572,20 @@ su valor anterior, el nuevo y quién lo cambió.
 La firma se hace en **ZapSign**, fuera de la app. El panel guarda los enlaces:
 
 La pestaña ayuda a preparar el pagaré: datos listos para copiar, número del
-pagaré (`AAAAMM001-CÓDIGO`), nombre sugerido del archivo y *Descargar Excel* para
-combinar correspondencia en Word.
+pagaré (`AAAAMM001-CÓDIGO`), nombre sugerido del archivo y *Descargar Excel*
+(respaldo, para combinar correspondencia en Word).
 
-1. El gestor prepara el documento en ZapSign y pega el/los **link(s) de envío**
+**Generar PDF para firma** crea en el navegador el formato institucional *Acta de
+compromiso estudiante y garantías* (versión 5): acta, pagaré, carta de
+instrucciones y poder. Código en `src/lib/guarantees/` (`template.ts` tiene el texto
+legal tomado del Word; si el formato cambia de versión, se actualiza ahí).
+
+- Lleva dos firmas, o solo la del estudiante con *un solo deudor* autorizado.
+- El valor, las fechas y el lugar del pagaré van **en blanco a propósito**: se
+  diligencian según la carta de instrucciones.
+- Se bloquea si falta la decisión del Rector, la amortización o datos de firmantes.
+
+1. El gestor sube el PDF a ZapSign y pega el/los **link(s) de envío**
    (estudiante y, opcional, deudor) → `saveZapSignSendLink()` → estado
    **`pendiente_firma`**.
 2. Con las firmas completas, pega el **link del documento firmado** →
@@ -746,9 +775,11 @@ auditoría).
 | `handle_new_internal_user()` | Trigger en `auth.users` | Crea el perfil interno (ver [§5](#5-usuarios-y-roles)). |
 | `is_admin()`, `is_active_admin()`, `can_manage_verifications()`, `current_internal_role()` | Helpers RLS | Consultan el rol del usuario autenticado. |
 | `apply_special_plan()`, `review_special_plan()` | RPC `SECURITY DEFINER` | Plan Especial. |
+| `request_single_debtor()`, `review_single_debtor()`, `remove_single_debtor()` | RPC `SECURITY DEFINER` | Novedad *un solo deudor*. |
 | `get_previous_credit_data()` | RPC `SECURITY DEFINER` (pública) | Devuelve las secciones A y B del último crédito aprobado (ver [§7.3](#73-retomar-los-datos-de-un-crédito-anterior)). |
 | `save_application_draft()`, `submit_application()`, `get_application_draft()`, `get_application_status()` | RPC `SECURITY DEFINER` (públicas) | Único acceso del público a `applications`: guardar borrador, enviar, recuperar por código y consultar por código + documento. Solo aceptan y devuelven campos del formulario; el estado y el código los fija la base de datos. |
 | `guard_special_plan()` | Trigger en `applications` | Protege el Plan Especial. |
+| `guard_single_debtor()` | Trigger en `applications` | Protege la novedad *un solo deudor* e impide aprobar si el deudor solidario es el mismo estudiante sin autorización. |
 | Trigger de auditoría | Trigger en `applications` | Escribe `application_change_log`. |
 | `update_updated_at_column()` | Trigger | Mantiene `updated_at`. |
 | `monitor_get_*()` | Funciones | Métricas para el monitoreo; desde la 00034 solo las ejecuta `service_role`. |
@@ -767,6 +798,7 @@ auditoría).
 | 00037 | Funciones para los flujos públicos de solicitudes. |
 | 00038 | Cierre del acceso público directo a `applications` y `otps`, y del autoregistro en `internal_users`. **Va después de publicar el frontend** (ver [§18](#18-despliegue-y-operación)). |
 | 00039 | Solo el personal interno activo modifica programas, matrículas y costos; cierre de `payment_plans` y `phone_validations`. |
+| 00040 | Novedad *un solo deudor*. **Va antes de publicar el frontend** que la usa. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
@@ -839,7 +871,7 @@ muestra un aviso pero el flujo continúa (el correo nunca bloquea la operación)
 | `matricula_autorizada` | Cambio de estado | Estudiante |
 | `rechazado` | Cambio de estado | Estudiante + deudor |
 | `cancelado` | Cambio de estado | Nadie |
-| `rector_required` | Sección marcada *requiere aprobación del rector* o Plan Especial asignado por admin | `rector@cotecnova.edu.co` (fijo en el código) |
+| `rector_required` | Sección marcada *requiere aprobación del rector* o Plan Especial asignado por admin, o novedad *un solo deudor* solicitada | `rector@cotecnova.edu.co` (fijo en el código) |
 
 La matriz de destinatarios está en `EVENT_RECIPIENTS`. Los correos llevan el
 enlace a `/solicitud/consultar` del dominio actual.

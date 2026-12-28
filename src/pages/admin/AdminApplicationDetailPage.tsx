@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { ArrowLeft, Loader2, CheckCircle, XCircle, AlertCircle, FileText, Ban, Shield, Download, Link as LinkIcon, GraduationCap, Pencil, Save, Copy, ClipboardCheck, FileSpreadsheet, Bell, Trash2, ShieldAlert, Sparkles, History } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '@/components/layouts/AdminLayout';
-import { getApplicationById, updateApplicationStatus, cancelApplication, saveZapSignLink, saveZapSignSendLink, saveAmortization, deleteApplication, updateApplicationData, requestDeletion, rejectDeletion, applySpecialPlan, reviewSpecialPlan, getApplicationChangeLog, type ApplicationChange } from '@/services/applications';
+import { getApplicationById, updateApplicationStatus, cancelApplication, saveZapSignLink, saveZapSignSendLink, saveAmortization, deleteApplication, updateApplicationData, requestDeletion, rejectDeletion, applySpecialPlan, reviewSpecialPlan, requestSingleDebtor, reviewSingleDebtor, removeSingleDebtor, getApplicationChangeLog, type ApplicationChange } from '@/services/applications';
 import { getAllUsers } from '@/services/users';
 import { notifyStatusChange, notifyRectorRequired } from '@/services/emailService';
 import { formatCurrency } from '@/lib/utils';
@@ -35,6 +35,8 @@ import * as XLSX from 'xlsx';
 import type { Application, AmortizationRow } from '@/types/application';
 import { EditableField } from '@/components/admin/EditableField';
 import { PlanEditorDialog, type PlanEditorValues } from '@/components/admin/PlanEditorDialog';
+import { SingleDebtorPanel } from '@/components/admin/SingleDebtorPanel';
+import { downloadGuaranteesPdf, guaranteesBlocker, hasSingleDebtor, needsSingleDebtorDecision } from '@/lib/guarantees';
 import { creditPlanLabel, getFinancedAmount, SPECIAL_PLAN_STATUS_LABELS } from '@/lib/creditPlan';
 import { fieldLabel } from '@/lib/applicationFieldLabels';
 
@@ -112,6 +114,7 @@ export default function AdminApplicationDetailPage() {
   const [zapsignSendLink, setZapsignSendLink] = useState('');
   const [zapsignCosignerSendLink, setZapsignCosignerSendLink] = useState('');
   const [isSendingDocs, setIsSendingDocs] = useState(false);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [zapsignLink, setZapsignLink] = useState('');
   const [isSavingLink, setIsSavingLink] = useState(false);
   const [isEditingLink, setIsEditingLink] = useState(false);
@@ -252,6 +255,7 @@ export default function AdminApplicationDetailPage() {
     if (!['en_revision', 'requiere_ajustes'].includes(application.status)) return;
     if (verifications.length === 0 || !checkAllVerificationsMet(verifications)) return;
     if (application.specialPlanStatus === 'pendiente_rector') return;
+    if (needsSingleDebtorDecision(application)) return;
     const saved = application.amortizationSchedule ?? [];
     const needsAmortization = (application.numberOfInstallments ?? 0) > 0;
     const savedComplete = !needsAmortization || (
@@ -292,6 +296,12 @@ export default function AdminApplicationDetailPage() {
       if (data) {
         setVerifications(data);
         
+        // Al retirar la novedad de un solo deudor, la Sección B queda sin verificar
+        if (!data.some(v => v.section_name === 'cosigner')) {
+          setCosignerVerification(null);
+          setCosignerNotes('');
+        }
+
         // Cargar estados de verificación
         data.forEach(v => {
           if (v.section_name === 'student') {
@@ -379,7 +389,8 @@ export default function AdminApplicationDetailPage() {
     const hasNonCompl = hasAnyNonCompliant(updatedVerifications);
     // Un Plan Especial pendiente también requiere la decisión del Rector
     const specialPending = application.specialPlanStatus === 'pendiente_rector';
-    const rectorPend  = hasRectorPending(updatedVerifications) || specialPending;
+    const rectorPend  = hasRectorPending(updatedVerifications) || specialPending
+      || application.singleDebtorStatus === 'pendiente_rector';
 
     // Verificar que la amortización esté completa cuando numberOfInstallments > 0
     const needsAmortization = (application.numberOfInstallments ?? 0) > 0;
@@ -395,6 +406,11 @@ export default function AdminApplicationDetailPage() {
     if (allMet) {
       if (specialPending) {
         toast.warning('⚠️ Todas las secciones verificadas, pero el Plan Especial está pendiente de aprobación del Rector.');
+        if (current !== 'en_revision') newStatus = 'en_revision';
+      } else if (needsSingleDebtorDecision(application)) {
+        toast.warning(application.singleDebtorStatus === 'pendiente_rector'
+          ? '⚠️ Todas las secciones verificadas, pero la novedad de un solo deudor está pendiente de autorización del Rector.'
+          : '⚠️ El deudor solidario es el mismo estudiante. Solicite la novedad de un solo deudor (Sección B) para aprobar la solicitud.');
         if (current !== 'en_revision') newStatus = 'en_revision';
       } else if (amortizationDone) {
         newStatus = 'aprobado';
@@ -716,6 +732,86 @@ export default function AdminApplicationDetailPage() {
     }
   }
 
+  /** Recarga todo lo que cambia con la novedad de un solo deudor. */
+  async function reloadAfterSingleDebtor(applicationId: string) {
+    await Promise.all([
+      loadVerifications(applicationId),
+      loadStatusHistory(applicationId),
+      loadChangeLog(applicationId),
+    ]);
+    // Al final: si con la decisión ya está todo completo, se aprueba automáticamente
+    await loadApplication(applicationId);
+  }
+
+  async function handleRequestSingleDebtor(justification: string): Promise<boolean> {
+    if (!id || !application) return false;
+    const result = await requestSingleDebtor(id, justification);
+    if (!result.success) {
+      toast.error(result.error || 'Error al solicitar la novedad');
+      return false;
+    }
+    if (result.status === 'pendiente_rector') {
+      notifyRectorRequired({
+        applicationCode: application.applicationCode,
+        studentName: application.studentFullName,
+        program: application.studentProgram,
+        sectionLabel: 'Sección B – Un solo deudor (sin deudor solidario)',
+        gestorNotes: justification,
+        applicationId: id,
+      });
+      toast.success('Novedad enviada. Queda pendiente de autorización del Rector (se le envió un correo).');
+    } else {
+      toast.success('Un solo deudor autorizado.');
+    }
+    await reloadAfterSingleDebtor(id);
+    return true;
+  }
+
+  /** El Rector autoriza o rechaza que el estudiante sea el único deudor. */
+  async function handleReviewSingleDebtor(approve: boolean, notes: string): Promise<boolean> {
+    if (!id || !application) return false;
+    const result = await reviewSingleDebtor(id, approve, notes);
+    if (!result.success) {
+      toast.error(result.error || 'Error al revisar la novedad');
+      return false;
+    }
+    if (approve) {
+      toast.success('Un solo deudor autorizado. Los documentos saldrán solo con la firma del estudiante.');
+    } else {
+      toast.success('Novedad rechazada. La solicitud requiere deudor solidario.');
+      if (application.status !== 'requiere_ajustes') notifyStatusChange(application, 'requiere_ajustes');
+    }
+    await reloadAfterSingleDebtor(id);
+    return true;
+  }
+
+  async function handleRemoveSingleDebtor(): Promise<boolean> {
+    if (!id) return false;
+    const result = await removeSingleDebtor(id);
+    if (!result.success) {
+      toast.error(result.error || 'Error al retirar la novedad');
+      return false;
+    }
+    toast.success('Novedad retirada. Verifique de nuevo la Sección B.');
+    await reloadAfterSingleDebtor(id);
+    return true;
+  }
+
+  /** Genera el PDF de garantías (pagaré, carta de instrucciones y poder). */
+  async function handleGeneratePdf() {
+    if (!application) return;
+    setIsGeneratingPdf(true);
+    try {
+      await downloadGuaranteesPdf(application, pagareNumber, suggestedFileName);
+      toast.success('PDF generado. Revíselo y súbalo a ZapSign.');
+    } catch (err) {
+      console.error('Error al generar el PDF de garantías:', err);
+      toast.error('No se pudo generar el PDF. Intente de nuevo.');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  }
+
   async function handleSaveZapSignLink() {
     if (!id || !application) return;
     if (!zapsignLink.trim()) {
@@ -753,7 +849,7 @@ export default function AdminApplicationDetailPage() {
 
     setIsSendingDocs(true);
     try {
-      const result = await saveZapSignSendLink(id, zapsignSendLink.trim(), zapsignCosignerSendLink.trim() || undefined);
+      const result = await saveZapSignSendLink(id, zapsignSendLink.trim(), (!hasSingleDebtor(application) && zapsignCosignerSendLink.trim()) || undefined);
       if (result.success) {
         await saveStatusHistory(id, application.status, 'pendiente_firma', 'Documento enviado para firma electrónica vía ZapSign');
         toast.success('Documentos enviados — estado actualizado a Pendiente Firma');
@@ -782,6 +878,8 @@ export default function AdminApplicationDetailPage() {
       application.semesterValue != null && application.initialPayment != null
         ? application.semesterValue - application.initialPayment
         : application.financedAmount ?? 0;
+    // Con un solo deudor autorizado, las columnas del deudor solidario van vacías
+    const forCosigner = <T,>(value: T): T | '' => (hasSingleDebtor(application) ? '' : value);
 
     // ── Fila principal: todos los campos para combinación de correspondencia ──
     const row: Record<string, string | number> = {
@@ -809,23 +907,23 @@ export default function AdminApplicationDetailPage() {
       'Jornada':                 application.studentShift,
 
       // Datos del Deudor Solidario
-      'Nombre_Deudor_Solidario':     application.cosignerFullName,
-      'Tipo_Documento_Deudor':       application.cosignerDocumentType,
-      'Documento_Deudor':            application.cosignerDocumentNumber,
-      'Fecha_Exp_Doc_Deudor': application.cosignerDocumentExpeditionDate
-        ? formatDateShort(application.cosignerDocumentExpeditionDate) : '',
-      'Fecha_Nacimiento_Deudor': application.cosignerBirthDate
-        ? formatDateShort(application.cosignerBirthDate) : '',
-      'Email_Deudor':                application.cosignerEmail,
-      'Telefono_Deudor':             application.cosignerPhone,
-      'Direccion_Deudor':            application.cosignerAddress,
-      'Barrio_Deudor':               application.cosignerNeighborhood,
-      'Ciudad_Deudor':               application.cosignerCity,
-      'Departamento_Deudor':         application.cosignerDepartment,
-      'Ocupacion_Deudor':            application.cosignerOccupation,
-      'Empresa_Deudor':              application.cosignerCompany ?? '',
-      'Cargo_Deudor':                application.cosignerPosition ?? '',
-      'Ingresos_Deudor':             application.cosignerIncome ?? '',
+      'Nombre_Deudor_Solidario':     forCosigner(application.cosignerFullName),
+      'Tipo_Documento_Deudor':       forCosigner(application.cosignerDocumentType),
+      'Documento_Deudor':            forCosigner(application.cosignerDocumentNumber),
+      'Fecha_Exp_Doc_Deudor': forCosigner(application.cosignerDocumentExpeditionDate
+        ? formatDateShort(application.cosignerDocumentExpeditionDate) : ''),
+      'Fecha_Nacimiento_Deudor': forCosigner(application.cosignerBirthDate
+        ? formatDateShort(application.cosignerBirthDate) : ''),
+      'Email_Deudor':                forCosigner(application.cosignerEmail),
+      'Telefono_Deudor':             forCosigner(application.cosignerPhone),
+      'Direccion_Deudor':            forCosigner(application.cosignerAddress),
+      'Barrio_Deudor':               forCosigner(application.cosignerNeighborhood),
+      'Ciudad_Deudor':               forCosigner(application.cosignerCity),
+      'Departamento_Deudor':         forCosigner(application.cosignerDepartment),
+      'Ocupacion_Deudor':            forCosigner(application.cosignerOccupation),
+      'Empresa_Deudor':              forCosigner(application.cosignerCompany ?? ''),
+      'Cargo_Deudor':                forCosigner(application.cosignerPosition ?? ''),
+      'Ingresos_Deudor':             forCosigner(application.cosignerIncome ?? ''),
 
       // Plan de Crédito
       'Plan_Credito':       creditPlanLabel(application.creditPlan),
@@ -904,6 +1002,8 @@ export default function AdminApplicationDetailPage() {
   const isSpecialPlan = application.creditPlan === 'especial';
   const specialPending = isSpecialPlan && application.specialPlanStatus === 'pendiente_rector';
   const financedAmount = getFinancedAmount(application);
+  const singleDebtor = hasSingleDebtor(application);
+  const pdfBlocker = guaranteesBlocker(application);
 
   return (
     <AdminLayout>
@@ -1425,6 +1525,14 @@ export default function AdminApplicationDetailPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    <SingleDebtorPanel
+                      application={application}
+                      isRectorRole={isRectorRole}
+                      canRemove={isAdmin}
+                      onRequest={handleRequestSingleDebtor}
+                      onReview={handleReviewSingleDebtor}
+                      onRemove={handleRemoveSingleDebtor}
+                    />
                     <div>
                       <p className="text-sm font-semibold mb-3">Datos Personales</p>
                       <div className="grid md:grid-cols-2 gap-4">
@@ -1868,6 +1976,7 @@ export default function AdminApplicationDetailPage() {
 
                     {/* Verificación sección B */}
                     <VerificationPanel
+                      key={`cosigner-${application.singleDebtorStatus ?? 'normal'}`}
                       id="cosigner"
                       label="Notas de Verificación – Datos del Deudor Solidario"
                       notes={cosignerNotes}
@@ -1878,8 +1987,10 @@ export default function AdminApplicationDetailPage() {
                         handleVerificationChange('cosigner', status, cosignerNotes);
                       }}
                       isRector={isRector}
-                      hint="Incluya verificación de referencias familiares y personales"
-                      disabled={isTerminal}
+                      hint={singleDebtor
+                        ? 'Autorizada con la novedad de un solo deudor'
+                        : 'Incluya verificación de referencias familiares y personales'}
+                      disabled={isTerminal || singleDebtor || application.singleDebtorStatus === 'pendiente_rector'}
                     />
                   </CardContent>
                 </Card>
@@ -2381,7 +2492,7 @@ export default function AdminApplicationDetailPage() {
                     <CardHeader>
                       <CardTitle className="text-balance">Firma Electrónica – ZapSign</CardTitle>
                       <CardDescription className="text-pretty">
-                        Descargue el archivo Excel con todos los datos para la combinación de correspondencia en Word.
+                        Genere el PDF con los datos de la solicitud, revíselo y súbalo a ZapSign.
                         Una vez los documentos estén firmados, pegue el link del archivo firmado y guarde para completar el proceso.
                       </CardDescription>
                     </CardHeader>
@@ -2394,7 +2505,7 @@ export default function AdminApplicationDetailPage() {
                           <div>
                             <p className="text-sm font-semibold text-purple-800 dark:text-purple-200">En espera de firma electrónica</p>
                             <p className="text-xs text-purple-700 dark:text-purple-300 text-pretty">
-                              Los documentos han sido enviados. Cuando el estudiante y el deudor solidario hayan firmado, registre el link del documento firmado a continuación.
+                              Los documentos han sido enviados. Cuando {singleDebtor ? 'el estudiante haya' : 'el estudiante y el deudor solidario hayan'} firmado, registre el link del documento firmado a continuación.
                             </p>
                           </div>
                         </div>
@@ -2404,40 +2515,60 @@ export default function AdminApplicationDetailPage() {
                       <div>
                         <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
                           <h4 className="text-sm font-semibold text-balance">Previsualización de Datos para ZapSign</h4>
-                          <Button variant="outline" size="sm" className="shrink-0" onClick={handleDownloadExcel}>
-                            <FileSpreadsheet className="h-4 w-4 mr-2" />
-                            Descargar Excel
-                          </Button>
+                          <div className="flex gap-2 flex-wrap">
+                            <Button size="sm" onClick={handleGeneratePdf} disabled={isGeneratingPdf || pdfBlocker !== null}>
+                              {isGeneratingPdf
+                                ? <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                : <FileText className="h-4 w-4 mr-2" />}
+                              Generar PDF para firma
+                            </Button>
+                            <Button variant="outline" size="sm" className="shrink-0" onClick={handleDownloadExcel}>
+                              <FileSpreadsheet className="h-4 w-4 mr-2" />
+                              Descargar Excel
+                            </Button>
+                          </div>
                         </div>
+                        {pdfBlocker ? (
+                          <div className="mb-3 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-900 dark:text-amber-200">
+                            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                            <p><strong>Aún no se puede generar el PDF.</strong> {pdfBlocker}</p>
+                          </div>
+                        ) : (
+                          <p className="mb-3 text-sm text-muted-foreground">
+                            {singleDebtor
+                              ? 'Un solo deudor autorizado por el Rector: el PDF sale solo con la firma del estudiante.'
+                              : 'El PDF sale con la firma del estudiante y la del deudor solidario.'}
+                          </p>
+                        )}
                         <div className="overflow-x-auto rounded-md border border-border">
                           <table className="w-full text-sm">
                             <thead>
                               <tr className="bg-muted/50">
                                 <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Campo</th>
                                 <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Estudiante</th>
-                                <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Deudor Solidario</th>
+                                {!singleDebtor && <th className="text-left px-3 py-2 font-medium whitespace-nowrap">Deudor Solidario</th>}
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
                               <tr>
                                 <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">Nombre</td>
                                 <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.studentFullName} /></td>
-                                <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerFullName} /></td>
+                                {!singleDebtor && <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerFullName} /></td>}
                               </tr>
                               <tr>
                                 <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">Documento</td>
                                 <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.studentDocumentNumber} /></td>
-                                <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerDocumentNumber} /></td>
+                                {!singleDebtor && <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerDocumentNumber} /></td>}
                               </tr>
                               <tr>
                                 <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">Email</td>
                                 <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.studentEmail} /></td>
-                                <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerEmail} /></td>
+                                {!singleDebtor && <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerEmail} /></td>}
                               </tr>
                               <tr>
                                 <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">Teléfono</td>
                                 <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.studentPhone} /></td>
-                                <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerPhone} /></td>
+                                {!singleDebtor && <td className="px-3 py-1.5 whitespace-nowrap"><InlineCopyCell value={application.cosignerPhone} /></td>}
                               </tr>
                             </tbody>
                           </table>
@@ -2522,7 +2653,7 @@ export default function AdminApplicationDetailPage() {
                                 placeholder="https://app.zapsign.com.br/..."
                               />
                             </div>
-                            <div className="space-y-1.5">
+                            {!singleDebtor && (<div className="space-y-1.5">
                               <Label htmlFor="zapsign-cosigner-send-link" className="text-sm font-normal">
                                 Link del proceso ZapSign – Deudor Solidario
                                 <span className="ml-1.5 text-xs text-muted-foreground">(opcional)</span>
@@ -2536,10 +2667,10 @@ export default function AdminApplicationDetailPage() {
                                 onChange={(e) => setZapsignCosignerSendLink(e.target.value)}
                                 placeholder="https://app.zapsign.com.br/... (opcional)"
                               />
-                            </div>
+                            </div>)}
                             <Button
                               onClick={handleSendForSigning}
-                              disabled={isSendingDocs || !zapsignSendLink.trim()}
+                              disabled={isSendingDocs || !zapsignSendLink.trim() || needsSingleDebtorDecision(application)}
                               className="w-full md:w-auto"
                             >
                               {isSendingDocs ? (
@@ -2575,7 +2706,7 @@ export default function AdminApplicationDetailPage() {
                               Link del Documento Firmado (ZapSign)
                             </Label>
                             <p className="text-xs text-muted-foreground text-pretty">
-                              Una vez el estudiante y el deudor solidario hayan firmado electrónicamente,
+                              Una vez {singleDebtor ? 'el estudiante haya' : 'el estudiante y el deudor solidario hayan'} firmado electrónicamente,
                               pegue aquí el link del documento firmado generado por ZapSign.
                             </p>
 

@@ -1,0 +1,4 @@
+Liberation Sans
+Copyright (c) 2007-2012 Red Hat, Inc., with Reserved Font Name "Liberation".
+Digitized data copyright (c) 2010 Google Corporation.
+Licencia: SIL Open Font License 1.1 - https://openfontlicense.org

@@ -456,6 +456,16 @@ function dbToApplication(data: Record<string, unknown>): Application {
     specialPlanReviewedBy: data.special_plan_reviewed_by as string | null | undefined,
     specialPlanReviewedAt: data.special_plan_reviewed_at as string | null | undefined,
     specialPlanReviewNotes: data.special_plan_review_notes as string | null | undefined,
+    // La consulta pública solo devuelve `single_debtor` (true si está autorizado)
+    singleDebtorStatus: data.single_debtor === true
+      ? 'aprobado_rector'
+      : data.single_debtor_status as import('@/types/application').SingleDebtorStatus | null | undefined,
+    singleDebtorJustification: data.single_debtor_justification as string | null | undefined,
+    singleDebtorRequestedBy: data.single_debtor_requested_by as string | null | undefined,
+    singleDebtorRequestedAt: data.single_debtor_requested_at as string | null | undefined,
+    singleDebtorReviewedBy: data.single_debtor_reviewed_by as string | null | undefined,
+    singleDebtorReviewedAt: data.single_debtor_reviewed_at as string | null | undefined,
+    singleDebtorReviewNotes: data.single_debtor_review_notes as string | null | undefined,
     createdAt: data.created_at as string,
     updatedAt: data.updated_at as string,
   };
@@ -888,6 +898,55 @@ export async function reviewSpecialPlan(
   if (error) {
     console.error('[reviewSpecialPlan] Error:', error);
     return { success: false, error: rpcErrorMessage(error, 'Error al revisar el Plan Especial') };
+  }
+  return { success: true };
+}
+
+/**
+ * Solicita la novedad "un solo deudor". Queda pendiente del Rector, salvo que
+ * la registre el propio Rector (queda autorizada).
+ */
+export async function requestSingleDebtor(
+  applicationId: string,
+  justification: string
+): Promise<{ success: boolean; status?: string; error?: string }> {
+  const { data, error } = await supabase.rpc('request_single_debtor', {
+    p_application_id: applicationId,
+    p_justification: justification,
+  });
+  if (error) {
+    console.error('[requestSingleDebtor] Error:', error);
+    return { success: false, error: rpcErrorMessage(error, 'Error al solicitar la novedad de un solo deudor') };
+  }
+  return { success: true, status: data as string };
+}
+
+/** El Rector autoriza o rechaza un solo deudor (al rechazar, la solicitud pasa a ajustes). */
+export async function reviewSingleDebtor(
+  applicationId: string,
+  approve: boolean,
+  notes: string
+): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc('review_single_debtor', {
+    p_application_id: applicationId,
+    p_approve: approve,
+    p_notes: notes || null,
+  });
+  if (error) {
+    console.error('[reviewSingleDebtor] Error:', error);
+    return { success: false, error: rpcErrorMessage(error, 'Error al revisar la novedad de un solo deudor') };
+  }
+  return { success: true };
+}
+
+/** Retira la novedad: la solicitud vuelve a requerir deudor solidario. */
+export async function removeSingleDebtor(
+  applicationId: string
+): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc('remove_single_debtor', { p_application_id: applicationId });
+  if (error) {
+    console.error('[removeSingleDebtor] Error:', error);
+    return { success: false, error: rpcErrorMessage(error, 'Error al retirar la novedad') };
   }
   return { success: true };
 }

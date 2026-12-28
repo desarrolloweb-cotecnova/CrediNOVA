@@ -170,6 +170,7 @@ export default function ApplicationViewPage() {
 
   const statusConfig = STATUS_CONFIG[application.status as keyof typeof STATUS_CONFIG];
   const StatusIcon = statusConfig?.icon || Clock;
+  const isSingleDebtor = application.singleDebtorStatus === 'aprobado_rector';
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -418,7 +419,9 @@ export default function ApplicationViewPage() {
                           Si no lo encuentra en su bandeja de entrada, <strong>revise la carpeta de SPAM</strong>.
                         </p>
                         <p className="text-sm text-muted-foreground text-pretty">
-                          La firma electrónica debe ser completada tanto por el <strong>Estudiante</strong> como por el <strong>Deudor Solidario</strong>.
+                          {isSingleDebtor
+                            ? <>La firma electrónica debe ser completada por el <strong>Estudiante</strong>.</>
+                            : <>La firma electrónica debe ser completada tanto por el <strong>Estudiante</strong> como por el <strong>Deudor Solidario</strong>.</>}
                         </p>
                       </div>
                     </div>
@@ -443,7 +446,9 @@ export default function ApplicationViewPage() {
                       </p>
                       <p className="text-sm text-pretty text-purple-700 dark:text-purple-300">
                         Si no lo encuentra en su bandeja de entrada, <strong>revise la carpeta de SPAM o Correo No Deseado</strong>.
-                        La firma debe ser completada tanto por el <strong>Estudiante</strong> como por el <strong>Deudor Solidario</strong>.
+                        {isSingleDebtor
+                          ? <>La firma debe ser completada por el <strong>Estudiante</strong>.</>
+                          : <>La firma debe ser completada tanto por el <strong>Estudiante</strong> como por el <strong>Deudor Solidario</strong>.</>}
                       </p>
                     </div>
                   </div>
