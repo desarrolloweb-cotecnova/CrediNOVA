@@ -35,6 +35,7 @@ const NAV_LINKS = [
 
 export default function LandingPage() {
   const [creditStudyCost, setCreditStudyCost] = useState<number | null>(null);
+  const [isLoadingCost, setIsLoadingCost] = useState(true);
   const [showStartDialog, setShowStartDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const currentYear = new Date().getFullYear();
@@ -49,6 +50,8 @@ export default function LandingPage() {
         }
       } catch (error) {
         console.error('Error al cargar el costo del estudio de crédito educativo:', error);
+      } finally {
+        setIsLoadingCost(false);
       }
     }
     loadCreditStudyCost();
@@ -289,8 +292,10 @@ export default function LandingPage() {
                         </span>
                         .
                       </>
-                    ) : (
+                    ) : isLoadingCost ? (
                       'Cargando información del costo del estudio de crédito educativo...'
+                    ) : (
+                      `El valor para el año ${currentYear} no está disponible en este momento. Consúltalo con la oficina de crédito educativo.`
                     )}
                   </p>
                   <p className="text-sm text-muted-foreground text-pretty">
@@ -337,8 +342,11 @@ export default function LandingPage() {
                 <CardContent>
                   <ul className="list-disc list-inside space-y-2 text-pretty">
                     <li>Número de cédula del estudiante y deudor solidario</li>
-                    <li>Recibo de pago del estudio de crédito educativo</li>
-                    <li>Foto de identificación (solo al firmar el pagaré)</li>
+                    <li>Fecha de expedición de ambos documentos</li>
+                    <li>Datos laborales o de ingresos y referencias del deudor solidario</li>
+                    <li>Número, fecha y valor del recibo de pago del estudio de crédito educativo</li>
+                    <li>Número, fecha y valor del recibo de pago de la cuota inicial</li>
+                    <li>Foto del documento de identidad y selfie (solo al firmar el pagaré)</li>
                   </ul>
                   <p className="text-sm text-muted-foreground mt-3 text-pretty">
                     <strong>No se requiere presentar documentos físicos.</strong> El proceso es 100% online.
@@ -397,7 +405,7 @@ export default function LandingPage() {
                 ✨ <strong>Proceso 100% Online - Sin Presentar Documentos</strong>
               </p>
               <p className="text-sm text-muted-foreground mt-2 text-pretty">
-                Solo necesitas tu cédula y la del deudor solidario. La foto de identificación será solicitada únicamente al momento de firmar el pagaré.
+                Ten a la mano tu documento y el del deudor solidario. La foto del documento y la selfie se solicitan únicamente al momento de firmar el pagaré.
               </p>
             </div>
           </div>
@@ -409,7 +417,7 @@ export default function LandingPage() {
               </div>
               <h3 className="text-lg font-semibold mb-2 text-balance">1. Solicita</h3>
               <p className="text-sm text-muted-foreground text-pretty">
-                Completa el formulario en línea con tus datos y los del deudor solidario
+                Completa el formulario en línea, paga el estudio de crédito y la cuota inicial, y envía tu solicitud
               </p>
             </div>
 
@@ -439,7 +447,7 @@ export default function LandingPage() {
               </div>
               <h3 className="text-lg font-semibold mb-2 text-balance">4. Firma</h3>
               <p className="text-sm text-muted-foreground text-pretty">
-                Firma las garantías y recibe tu autorización de matrícula
+                Firma electrónicamente las garantías y recibe tu autorización de matrícula
               </p>
             </div>
           </div>
@@ -494,51 +502,31 @@ export default function LandingPage() {
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3 text-left">
                           <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">1</span>
-                          <span className="font-medium text-sm">Pagar el Estudio de Crédito Educativo</span>
+                          <span className="font-medium text-sm">Inicia tu Solicitud</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
                         <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
-                          <p>Antes de iniciar la solicitud en línea, debes cancelar el valor del estudio de crédito educativo vigente para el año en curso.</p>
+                          <p>Haz clic en <strong>"Solicitar Crédito Educativo"</strong> y elige una de las tres opciones:</p>
                           <ul className="space-y-1.5 mt-2">
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Acércate a caja o realiza el pago por los canales autorizados por la institución.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Guarda el comprobante de pago: necesitarás el <strong>número de recibo</strong> y la <strong>fecha de pago</strong>.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span className="font-medium text-foreground">Este valor NO es reembolsable si el crédito no es aprobado.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Iniciar Nueva Solicitud:</strong> si es tu primer crédito o tus datos cambiaron.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Retomar Crédito Anterior:</strong> si tuviste un crédito aprobado el semestre anterior con el mismo deudor solidario, tus datos y los suyos se cargan diligenciados. Solo necesitas los números y las fechas de expedición de ambos documentos.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Recuperar Borrador:</strong> si ya habías empezado, ingresa tu código de 6 caracteres para continuar donde ibas.</span></li>
                           </ul>
                         </div>
                       </AccordionContent>
                     </AccordionItem>
-
                     {/* Paso 2 */}
                     <AccordionItem value="paso-2" className="border rounded-lg px-5 overflow-hidden">
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3 text-left">
                           <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">2</span>
-                          <span className="font-medium text-sm">Iniciar la Solicitud en Línea</span>
+                          <span className="font-medium text-sm">Diligencia los Datos del Estudiante y del Deudor Solidario</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
                         <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
-                          <p>Haz clic en el botón <strong>"Solicitar Crédito Educativo"</strong> en la parte superior de esta página y elige el plan que más se ajusta a tu situación:</p>
-                          <ul className="space-y-1.5 mt-2">
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Plan 50/50:</strong> Pagas el 50% al inicio del semestre y el resto en máximo 2 cuotas. Sin intereses.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Plan 20/80:</strong> Pagas el 20% al inicio y el resto en máximo 3 cuotas, con tasa de interés.</span></li>
-                          </ul>
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* Paso 3 */}
-                    <AccordionItem value="paso-3" className="border rounded-lg px-5 overflow-hidden">
-                      <AccordionTrigger className="hover:no-underline py-4">
-                        <div className="flex items-center gap-3 text-left">
-                          <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">3</span>
-                          <span className="font-medium text-sm">Completar el Formulario</span>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent className="pb-4">
-                        <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
-                          <p>El formulario se divide en varias secciones. Ten a la mano la siguiente información:</p>
+                          <p>Las secciones A y B piden los datos de las dos personas responsables del crédito. Ten a la mano la siguiente información:</p>
                           <div className="grid md:grid-cols-2 gap-4 mt-3">
                             <div className="space-y-1.5">
                               <p className="font-medium text-foreground text-xs uppercase tracking-wide">Datos del Estudiante</p>
@@ -551,55 +539,91 @@ export default function LandingPage() {
                             <div className="space-y-1.5">
                               <p className="font-medium text-foreground text-xs uppercase tracking-wide">Datos del Deudor Solidario</p>
                               <ul className="space-y-1">
-                                {['Datos personales completos', 'Información laboral o de ingresos', 'Referencias familiares y personales', 'Datos de cónyuge (si aplica)'].map(item => (
+                                {['Datos personales y fecha de expedición del documento', 'Información laboral o de ingresos', 'Referencias familiar, personal y, si es independiente, comercial'].map(item => (
                                   <li key={item} className="flex items-start gap-1.5"><ChevronRight className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" /><span className="text-xs">{item}</span></li>
                                 ))}
                               </ul>
                             </div>
                           </div>
                           <p className="mt-3 text-xs bg-primary/5 rounded px-3 py-2 border border-primary/10">
-                            <strong>Tip:</strong> Si necesitas salir antes de terminar, puedes guardar un borrador. El sistema te generará un <strong>código de borrador</strong> que puedes usar para recuperar y continuar tu solicitud más tarde.
+                            <strong>Tip:</strong> Si necesitas salir antes de terminar, guarda un borrador. Recibirás un <strong>código de borrador</strong> en tu correo para recuperar y continuar tu solicitud más tarde.
                           </p>
                         </div>
                       </AccordionContent>
                     </AccordionItem>
-
+                    {/* Paso 3 */}
+                    <AccordionItem value="paso-3" className="border rounded-lg px-5 overflow-hidden">
+                      <AccordionTrigger className="hover:no-underline py-4">
+                        <div className="flex items-center gap-3 text-left">
+                          <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">3</span>
+                          <span className="font-medium text-sm">Paga el Estudio de Crédito Educativo</span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="pb-4">
+                        <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
+                          <p>En la sección C encontrarás el botón para generar el recibo y pagarlo por PSE:</p>
+                          <ul className="space-y-1.5 mt-2">
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Haz clic en <strong>"Generar Recibo Pago - PSE"</strong> y, en Financiación Matrícula, selecciona el concepto <strong>Documentos de Crédito</strong>.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Registra en el formulario el <strong>número de recibo</strong>, la <strong>fecha</strong> y el <strong>valor pagado</strong>.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><span className="font-medium text-foreground">Este valor NO es reembolsable si el crédito no es aprobado.</span></span></li>
+                          </ul>
+                        </div>
+                      </AccordionContent>
+                    </AccordionItem>
                     {/* Paso 4 */}
                     <AccordionItem value="paso-4" className="border rounded-lg px-5 overflow-hidden">
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3 text-left">
                           <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">4</span>
-                          <span className="font-medium text-sm">Enviar la Solicitud</span>
+                          <span className="font-medium text-sm">Elige tu Plan y Paga la Cuota Inicial</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
                         <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
-                          <p>Antes de enviar, revisa que todos los datos sean correctos. Al confirmar el envío:</p>
+                          <p>El valor del semestre se carga automáticamente según tu programa. Define tu plan, el número de cuotas y el día de pago (1 o 15 de cada mes):</p>
                           <ul className="space-y-1.5 mt-2">
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>El sistema genera un <strong>código único de solicitud</strong> (ej: <code className="bg-muted px-1 rounded text-xs">ABC123</code>). Guárdalo con tu número de documento.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>La solicitud pasa al estado <strong>En Revisión</strong> y el equipo de CrediNOVA comenzará a evaluarla.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>El tiempo de revisión es de <strong>3 a 5 días hábiles</strong>. Consulta el estado en cualquier momento usando el botón "Consultar Solicitud".</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Plan 50/50:</strong> cuota inicial mínima del 50% y el saldo en máximo 2 cuotas. Sin intereses.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span><strong>Plan 20/80:</strong> cuota inicial mínima del 20% y el saldo en máximo 3 cuotas, con tasa de interés.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Genera el recibo con el concepto <strong>Cuota Inicial Crédito</strong>, págalo por PSE y registra los datos del comprobante en la sección E.</span></li>
                           </ul>
                         </div>
                       </AccordionContent>
                     </AccordionItem>
-
                     {/* Paso 5 */}
                     <AccordionItem value="paso-5" className="border rounded-lg px-5 overflow-hidden">
                       <AccordionTrigger className="hover:no-underline py-4">
                         <div className="flex items-center gap-3 text-left">
                           <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">5</span>
-                          <span className="font-medium text-sm">Firma Digital y Autorización de Matrícula</span>
+                          <span className="font-medium text-sm">Acepta las Autorizaciones y Envía la Solicitud</span>
                         </div>
                       </AccordionTrigger>
                       <AccordionContent className="pb-4">
                         <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
-                          <p>Una vez aprobada la solicitud y realizado el pago de la cuota inicial, recibirás el acceso para firmar digitalmente el pagaré y garantías:</p>
+                          <p>Lee el documento de autorizaciones, marca la aceptación del estudiante y del deudor solidario, y envía. Al hacerlo:</p>
                           <ul className="space-y-1.5 mt-2">
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>El proceso de firma es <strong>100% digital</strong> mediante la plataforma ZapSign.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Necesitarás tomarte una <strong>foto de tu cédula por ambas caras</strong> y una <strong>selfie</strong> sosteniendo la cédula. Asegúrate de tener buena iluminación.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>El deudor solidario también recibirá su enlace de firma por separado.</span></li>
-                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Al completar las firmas, el estado pasará a <strong>Matrícula Autorizada</strong> y podrás presentarte a Registro.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Recibes un <strong>código único de solicitud</strong> (ej: <code className="bg-muted px-1 rounded text-xs">ABC234</code>). Guárdalo: lo necesitas, junto con tu número de documento, para consultar el estado.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Tú y tu deudor solidario reciben un correo de confirmación.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>La solicitud pasa al estado <strong>En Revisión</strong>. La respuesta se da en <strong>3 a 5 días hábiles</strong>.</span></li>
+                          </ul>
+                        </div>
+                      </AccordionContent>
+                    </AccordionItem>
+                    {/* Paso 6 */}
+                    <AccordionItem value="paso-6" className="border rounded-lg px-5 overflow-hidden">
+                      <AccordionTrigger className="hover:no-underline py-4">
+                        <div className="flex items-center gap-3 text-left">
+                          <span className="bg-primary text-primary-foreground text-xs font-semibold w-7 h-7 rounded-full flex items-center justify-center shrink-0">6</span>
+                          <span className="font-medium text-sm">Firma Electrónica y Autorización de Matrícula</span>
+                        </div>
+                      </AccordionTrigger>
+                      <AccordionContent className="pb-4">
+                        <div className="ml-10 space-y-2 text-sm text-muted-foreground text-pretty">
+                          <p>Cuando tu crédito sea aprobado, recibirás por correo el enlace para firmar el pagaré y las demás garantías:</p>
+                          <ul className="space-y-1.5 mt-2">
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>La firma es <strong>100% digital</strong> mediante la plataforma <strong>ZapSign</strong>. Si no ves el correo, revisa la carpeta de SPAM.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Ten listo tu documento de identidad: ZapSign te pedirá una <strong>foto por ambos lados</strong> y una <strong>selfie</strong>. Busca buena iluminación.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>El deudor solidario recibe su propio enlace y también debe firmar.</span></li>
+                            <li className="flex items-start gap-2"><ChevronRight className="h-4 w-4 text-primary shrink-0 mt-0.5" /><span>Con las firmas completas, el estado pasa a <strong>Matrícula Autorizada</strong> y puedes dirigirte a Registro y Control Académico.</span></li>
                           </ul>
                         </div>
                       </AccordionContent>
@@ -641,13 +665,13 @@ export default function LandingPage() {
                       {
                         icon: <CircleDot className="h-4 w-4 text-primary" />,
                         title: 'Visualiza la Información de tu Solicitud',
-                        body: 'Se mostrará una página con el estado actual de tu solicitud, el detalle de la información registrada y, si fue aprobada, el plan de pagos con las fechas y montos de cada cuota.',
+                        body: 'Se mostrará una página con el estado actual de tu solicitud, el detalle de la información registrada y, si fue aprobada, la tabla de cuotas con las fechas y valores de pago, que puedes agregar a tu calendario.',
                       },
                       {
                         icon: <CheckCircle className="h-4 w-4 text-primary" />,
                         title: '¿Perdiste el Código?',
                         body: <>
-                          Si guardaste un borrador, puedes recuperarlo con el <strong>código de borrador</strong> usando la opción "Recuperar Borrador". Si ya enviaste la solicitud y no recuerdas el código, comunícate con la oficina de crédito educativo de Cotecnova.
+                          Si guardaste un borrador, puedes recuperarlo con el <strong>código de borrador</strong> usando la opción "Recuperar Borrador". También lo enviamos al correo del estudiante. Si ya enviaste la solicitud, busca el código en el correo de confirmación; si no lo encuentras, comunícate con la oficina de crédito educativo de Cotecnova.
                         </>,
                       },
                     ].map((step, i) => (
@@ -691,12 +715,11 @@ export default function LandingPage() {
                         badge: 'bg-zinc-500',
                         icon: <PenLine className="h-5 w-5 text-zinc-500 shrink-0" />,
                         action: false,
-                        desc: 'Iniciaste la solicitud pero no la has enviado todavía. La información está guardada temporalmente.',
+                        desc: 'Iniciaste la solicitud pero no la has enviado todavía. Tu avance está guardado.',
                         details: [
-                          'Al consultar verás los datos que llenaste hasta el momento.',
-                          'Puedes recuperar el borrador usando el código de borrador que se generó al guardar.',
-                          'Los borradores pueden expirar si pasa mucho tiempo sin enviar.',
-                          'Para enviar la solicitud, accede al borrador y completa el proceso de envío.',
+                          'Recupera el borrador con el código que se generó al guardar y que enviamos a tu correo.',
+                          'El formulario se abre en el paso donde lo dejaste, con los datos que ya habías diligenciado.',
+                          'Mientras no la envíes, la solicitud no entra a revisión.',
                         ],
                       },
                       {
@@ -720,8 +743,9 @@ export default function LandingPage() {
                         actionLabel: 'Requiere tu atención',
                         desc: 'El equipo revisó la solicitud y necesita que corrijas o completes alguna información.',
                         details: [
-                          'Al consultar la solicitud verás el detalle de los ajustes solicitados.',
-                          'Comunícate con la oficina de crédito educativo para hacer las correcciones necesarias.',
+                          'Recibirás un correo informando que la solicitud requiere ajustes.',
+                          'Comunícate con la oficina de crédito educativo para conocer el detalle y entregar la información correcta.',
+                          'El equipo actualiza los datos en tu solicitud; no necesitas crear una nueva.',
                           'Una vez corregida, la solicitud vuelve a estado "En Revisión".',
                         ],
                       },
@@ -730,14 +754,13 @@ export default function LandingPage() {
                         badge: 'bg-green-500',
                         icon: <CircleCheck className="h-5 w-5 text-green-600 shrink-0" />,
                         action: true,
-                        actionLabel: 'Requiere pago de cuota inicial',
-                        desc: '¡Felicitaciones! Tu crédito educativo fue aprobado. Debes realizar el pago de la cuota inicial.',
+                        actionLabel: 'Prepárate para firmar',
+                        desc: '¡Felicitaciones! Tu crédito educativo fue aprobado. El siguiente paso es la firma electrónica de las garantías.',
                         details: [
-                          'Al consultar verás el plan de pagos completo con la tabla de amortización.',
-                          'Verás el valor exacto de la cuota inicial que debes pagar.',
-                          'Encontrarás el calendario de fechas y montos de cada cuota mensual.',
+                          'Verás el plan aprobado, el valor del semestre, la cuota inicial y el saldo financiado.',
+                          'Encontrarás la tabla de cuotas con la fecha y el valor de cada pago.',
                           'Podrás agregar las fechas de pago a tu calendario (Google Calendar o iPhone).',
-                          'Una vez realizado el pago inicial, notifícalo en la oficina de crédito para avanzar al proceso de firma.',
+                          'Está atento a tu correo: ZapSign te enviará el enlace para firmar. Revisa también la carpeta de SPAM.',
                         ],
                       },
                       {
@@ -746,10 +769,10 @@ export default function LandingPage() {
                         icon: <FileCheck className="h-5 w-5 text-purple-600 shrink-0" />,
                         action: true,
                         actionLabel: 'Requiere firma digital',
-                        desc: 'La cuota inicial fue registrada. Debes firmar digitalmente el pagaré y las garantías.',
+                        desc: 'Los documentos fueron enviados para firma. Debes firmar digitalmente el pagaré y las garantías.',
                         details: [
-                          'Al consultar verás el enlace para acceder a la plataforma ZapSign y firmar.',
-                          'Necesitarás foto de tu cédula por ambas caras y una selfie sosteniéndola.',
+                          'El enlace para firmar llega a tu correo electrónico, enviado por ZapSign. Revisa también la carpeta de SPAM.',
+                          'Al consultar verás las recomendaciones para la foto del documento (ambos lados) y la selfie.',
                           'El deudor solidario también debe firmar; recibirá su propio enlace.',
                           'Asegúrate de tener buena iluminación para las fotos de identificación.',
                           'El proceso de firma es completamente digital; no necesitas presentarte.',
@@ -763,9 +786,9 @@ export default function LandingPage() {
                         actionLabel: 'Preséntate a Registro',
                         desc: 'El proceso está completo. Las garantías fueron firmadas y tienes autorización para formalizar tu matrícula.',
                         details: [
-                          'Al consultar verás el documento de Matrícula Financiera que acredita la autorización.',
-                          'Preséntate en la oficina de Registro y Admisiones con tu documento de identidad.',
-                          'Puedes descargar e imprimir el documento de Matrícula Financiera si lo necesitas.',
+                          'Al consultar verás la confirmación de que tu matrícula financiera fue autorizada.',
+                          'Dirígete a la Oficina de Registro y Control Académico para continuar con tu matrícula académica.',
+                          'Si necesitas el documento de Autorización de Matrícula Financiera, solicítalo en la oficina de crédito educativo.',
                           'Recuerda cumplir con las fechas de pago establecidas en el plan de pagos.',
                         ],
                       },
@@ -776,7 +799,7 @@ export default function LandingPage() {
                         action: false,
                         desc: 'La solicitud fue evaluada y no cumplió con los criterios de aprobación del crédito educativo.',
                         details: [
-                          'Al consultar verás el motivo por el cual fue rechazada la solicitud.',
+                          'Recibirás un correo con el resultado. Para conocer el motivo, comunícate con la oficina de crédito educativo.',
                           'El valor del estudio de crédito no es reembolsable.',
                           'Puedes explorar otras opciones de financiación como Valcredit o ICETEX.',
                           'Si crees que hubo un error, comunícate con la oficina de crédito educativo.',
@@ -815,7 +838,7 @@ export default function LandingPage() {
                           <div className="px-5 py-4 space-y-3">
                             <p className="text-sm text-muted-foreground text-pretty">{item.desc}</p>
                             <div className="space-y-1.5">
-                              <p className="text-xs font-medium text-foreground uppercase tracking-wide">Qué encontrarás al consultar:</p>
+                              <p className="text-xs font-medium text-foreground uppercase tracking-wide">Qué debes saber:</p>
                               <ul className="space-y-1">
                                 {item.details.map((d, i) => (
                                   <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
@@ -847,6 +870,14 @@ export default function LandingPage() {
                     a: 'Sí, puedes presentar una nueva solicitud en un período académico diferente. Recuerda que deberás pagar nuevamente el valor del estudio de crédito.',
                   },
                   {
+                    q: 'Ya tuve un crédito CrediNOVA, ¿debo diligenciar todo otra vez?',
+                    a: 'No. Si tu crédito fue aprobado el semestre anterior, elige "Retomar Crédito Anterior" e ingresa el tipo, número y fecha de expedición de tu documento y del documento de tu deudor solidario. Sus datos se cargan automáticamente y puedes corregirlos; solo debes registrar los nuevos pagos, el plan y las autorizaciones.',
+                  },
+                  {
+                    q: '¿Puedo guardar mi avance y terminar después?',
+                    a: 'Sí. Usa el botón "Guardar Borrador" en cualquier paso. Recibirás un código de 6 caracteres para continuar desde donde ibas con la opción "Recuperar Borrador".',
+                  },
+                  {
                     q: '¿El deudor solidario puede ser un familiar?',
                     a: 'Sí, el deudor solidario puede ser un familiar mayor de edad (padres, hermanos, tíos, etc.) o cualquier persona que cumpla con los requisitos económicos establecidos.',
                   },
@@ -860,7 +891,7 @@ export default function LandingPage() {
                   },
                   {
                     q: '¿Puedo cambiar de plan (50/50 a 20/80 o viceversa) después de enviar la solicitud?',
-                    a: 'No es posible cambiar el plan una vez enviada la solicitud. Si necesitas un plan diferente, deberás cancelar la solicitud actual e iniciar una nueva.',
+                    a: 'Desde la página no puedes modificar una solicitud enviada. Mientras esté en revisión o requiera ajustes, comunícate con la oficina de crédito educativo: el equipo puede evaluar y actualizar el plan sin que debas crear una solicitud nueva.',
                   },
                 ].map((item, i) => (
                   <AccordionItem key={i} value={`faq-${i}`} className="border rounded-lg px-5 overflow-hidden">
