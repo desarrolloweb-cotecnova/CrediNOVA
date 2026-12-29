@@ -31,6 +31,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
+import { PageHelpButton } from '@/components/layouts/PageHelpButton';
+import { AnnouncementsButton } from '@/components/layouts/AnnouncementsButton';
+import { AnnouncementDialog } from '@/components/layouts/AnnouncementDialog';
+import { useAnnouncements } from '@/hooks/use-announcements';
+import { deleteAnnouncement, type Announcement } from '@/services/announcements';
 
 /** Mapeo de roles internos a etiquetas en español */
 const ROLE_LABELS: Record<string, string> = {
@@ -74,6 +79,10 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
 
   const currentUser = getCurrentUserSync();
   const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'rector';
+
+  const { announcements, failed, unreadIds, reload, markAllSeen } = useAnnouncements(currentUser?.id ?? '');
+  /** null = cerrado; {} = anuncio nuevo; { announcement } = editar */
+  const [announcementEditor, setAnnouncementEditor] = useState<{ announcement?: Announcement } | null>(null);
 
   /** Título derivado directamente de la ruta actual — siempre sincronizado, sin estado */
   const PAGE_TITLES: Record<string, string> = {
@@ -156,6 +165,35 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
     }
   };
 
+  const handleDeleteAnnouncement = async (announcement: Announcement) => {
+    if (!confirm(`¿Está seguro de eliminar el anuncio "${announcement.title}"?`)) return;
+    try {
+      await deleteAnnouncement(announcement.id);
+      toast.success('Anuncio eliminado');
+      await reload();
+    } catch (error) {
+      console.error('Error al eliminar el anuncio:', error);
+      toast.error('No se pudo eliminar el anuncio');
+    }
+  };
+
+  /** Ayuda y anuncios: se muestran igual en la cabecera de escritorio y en la móvil */
+  const headerActions = (
+    <>
+      <PageHelpButton pathname={location.pathname} title={title} />
+      <AnnouncementsButton
+        announcements={announcements}
+        unreadIds={unreadIds}
+        failed={failed}
+        canManage={isAdmin}
+        onOpen={reload}
+        onClose={markAllSeen}
+        onEdit={(announcement) => setAnnouncementEditor({ announcement })}
+        onDelete={handleDeleteAnnouncement}
+      />
+    </>
+  );
+
   const NavLinks = () => (
     <>
       {navigation.map((item) => {
@@ -235,8 +273,9 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
             {title}
           </h1>
         </div>
-        {/* Perfil (derecha) */}
-        <div className="shrink-0">
+        {/* Ayuda, anuncios y perfil (derecha) */}
+        <div className="flex items-center gap-2 shrink-0">
+          {headerActions}
           <ProfileDropdown
             currentUser={currentUser}
             onOpenProfile={() => setChangePasswordOpen(true)}
@@ -259,6 +298,7 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
         </span>
         {/* Acciones derecha */}
         <div className="flex items-center gap-1 shrink-0">
+          {headerActions}
           <ProfileDropdown
             currentUser={currentUser}
             onOpenProfile={() => setChangePasswordOpen(true)}
@@ -293,6 +333,14 @@ function AdminLayoutInner({ children }: AdminLayoutProps) {
           {children}
         </main>
       </div>
+
+      {announcementEditor && (
+        <AnnouncementDialog
+          announcement={announcementEditor.announcement}
+          onClose={() => setAnnouncementEditor(null)}
+          onSaved={reload}
+        />
+      )}
 
       {/* ── Diálogo Cambiar Contraseña ─────────────────────────── */}
       <Dialog open={changePasswordOpen} onOpenChange={setChangePasswordOpen}>
