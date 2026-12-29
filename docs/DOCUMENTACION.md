@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00040 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00041 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -576,7 +576,7 @@ pagaré (`AAAAMM001-CÓDIGO`), nombre sugerido del archivo y *Descargar Excel*
 (respaldo, para combinar correspondencia en Word).
 
 **Generar PDF para firma** crea en el navegador el formato institucional *Acta de
-compromiso estudiante y garantías* (versión 5): acta, pagaré, carta de
+compromiso estudiante y garantías* (versión 6): acta, pagaré, carta de
 instrucciones y poder. Código en `src/lib/guarantees/` (`template.ts` tiene el texto
 legal tomado del Word; si el formato cambia de versión, se actualiza ahí).
 
@@ -800,6 +800,7 @@ auditoría).
 | 00038 | Cierre del acceso público directo a `applications` y `otps`, y del autoregistro en `internal_users`. **Va después de publicar el frontend** (ver [§18](#18-despliegue-y-operación)). |
 | 00039 | Solo el personal interno activo modifica programas, matrículas y costos; cierre de `payment_plans` y `phone_validations`. |
 | 00040 | Novedad *un solo deudor*. **Va antes de publicar el frontend** que la usa. |
+| 00041 | Valores de matrícula 2027, programas nuevos y opciones de grado. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.

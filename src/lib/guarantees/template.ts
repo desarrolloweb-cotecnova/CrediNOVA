@@ -1,6 +1,6 @@
 /**
  * Texto del formato institucional "Acta de compromiso estudiante y garantías",
- * versión 5 (2026-06-16). Extraído del documento de Word: no corregir ni
+ * versión 6 (2026-12-29). Extraído del documento de Word: no corregir ni
  * reescribir aquí sin una nueva versión aprobada del formato.
  *
  * Los espacios en blanco (____) son intencionales: el pagaré se firma en blanco
@@ -11,13 +11,13 @@ export type Run = string | Bold;
 
 const b = (text: string): Bold => ({ text, bold: true });
 
-export const TEMPLATE_VERSION = '5';
-export const TEMPLATE_DATE = '2026-06-16';
+export const TEMPLATE_VERSION = '6';
+export const TEMPLATE_DATE = '2026-12-29';
 
 export const ACTA_CONDICIONES: Run[][] = [
   ['Tasa de interés que maneja el mercado.'],
   ['A cancelar en las fechas establecidas en cada letra firmada.'],
-  ['Pagar el 10% de sanción sobre el valor de la cuota, por incumplimiento del pago en las fechas establecidas.'],
+  ['Pagar el 10% de sanción sobre el valor de la cuota, cuando no se pague dentro de los cinco (5) días hábiles, incluidos los sábados, siguientes a la fecha establecida en el plan de pagos.'],
   ['El retiro voluntario o involuntario (Deserción) de la institución no da lugar a devolución del valor de la matrícula financiera, ni al no pago del crédito otorgado, excepto cuando no se abra el programa académico.'],
 ];
 

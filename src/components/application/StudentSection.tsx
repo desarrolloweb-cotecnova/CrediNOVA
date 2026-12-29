@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { getAcademicPrograms } from '@/services/config';
@@ -43,6 +43,12 @@ export default function StudentSection({ form }: StudentSectionProps) {
     }
     loadPrograms();
   }, [form]);
+
+  const isDegreeOption = (program: AcademicProgram) => program.name.startsWith('Opción de grado');
+  const programGroups = [
+    { label: 'Programas', items: programs.filter((p) => !isDegreeOption(p)) },
+    { label: 'Opciones de grado', items: programs.filter(isDegreeOption) },
+  ].filter((group) => group.items.length > 0);
 
   const handleProgramChange = (programName: string) => {
     // Radix Select emite '' si el valor precargado aún no está entre las opciones
@@ -240,19 +246,24 @@ export default function StudentSection({ form }: StudentSectionProps) {
           control={form.control}
           name="studentProgram"
           render={({ field }) => (
-            <FormItem>
-              <FormLabel>Programa en el que se Matricula *</FormLabel>
+            <FormItem className="min-w-0">
+              <FormLabel>Programa u Opción de Grado a Financiar *</FormLabel>
               <Select onValueChange={handleProgramChange} value={field.value ?? ''} disabled={loadingPrograms}>
                 <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingPrograms ? "Cargando..." : "Seleccione un programa"} />
+                  <SelectTrigger className="[&>span]:truncate">
+                    <SelectValue placeholder={loadingPrograms ? "Cargando..." : "Seleccione una opción"} />
                   </SelectTrigger>
                 </FormControl>
-                <SelectContent>
-                  {programs.map((program) => (
-                    <SelectItem key={program.id} value={program.name}>
-                      {program.name}
-                    </SelectItem>
+                <SelectContent className="max-w-[calc(100vw-2rem)]">
+                  {programGroups.map((group) => (
+                    <SelectGroup key={group.label}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {group.items.map((program) => (
+                        <SelectItem key={program.id} value={program.name}>
+                          {program.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>

@@ -239,7 +239,7 @@ function poderPage(data: GuaranteeData): Content[] {
 function controlPage(): Content[] {
   const head = (text: string) => ({ text, bold: true });
   return [
-    { text: 'Fecha de Revisión: Junio, 16 de 2026', italics: true, fontSize: 10, pageBreak: 'before', margin: [0, 0, 0, 24] },
+    { text: 'Fecha de Revisión: Diciembre, 29 de 2026', italics: true, fontSize: 10, pageBreak: 'before', margin: [0, 0, 0, 24] },
     { text: 'ELABORACIÓN Y APROBACIÓN', bold: true, fontSize: 10, alignment: 'center', margin: [0, 0, 0, 10] },
     {
       table: {
@@ -257,7 +257,8 @@ function controlPage(): Content[] {
         widths: ['*', '*', '*', '*'],
         body: [
           [head('VERSIÓN ACTUAL'), head('DETALLE DEL CAMBIO'), head('NUEVA VERSIÓN'), head('FECHA DE APROBACIÓN')],
-          ['4', 'Actualización de contenido', TEMPLATE_VERSION, TEMPLATE_DATE],
+          ['4', 'Actualización de contenido', '5', '2026-06-16'],
+          ['5', 'Plazo de cinco (5) días hábiles para aplicar la sanción por mora', TEMPLATE_VERSION, TEMPLATE_DATE],
         ],
       },
       alignment: 'center', fontSize: 10,
