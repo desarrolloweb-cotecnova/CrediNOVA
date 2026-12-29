@@ -72,7 +72,7 @@ export default function ApplicationViewPage() {
         `Pago cuota #${row.installmentNumber} de tu crédito educativo.\\n` +
         `Valor: $${row.amount.toLocaleString('es-CO')}\\n` +
         `Código solicitud: ${application.applicationCode}\\n` +
-        `Recuerda pagar en la fecha indicada para evitar sanciones del 10%.`
+        `Paga en la fecha indicada. Pasados 5 días hábiles (incluidos los sábados) se aplica una sanción del 10%.`
       );
 
       return [
@@ -399,7 +399,7 @@ export default function ApplicationViewPage() {
                       <h4 className="font-semibold text-balance">Recordatorios Importantes:</h4>
                     </div>
                     <ul className="text-sm space-y-1 list-disc list-inside text-pretty">
-                      <li>{"Si las cuotas NO se cancelan en la fecha de pago, se aplica sanción del 10%"}</li>
+                      <li>{"Si una cuota NO se paga dentro de los 5 días hábiles (incluidos los sábados) siguientes a la fecha de pago, se aplica una sanción del 10% sobre su valor"}</li>
                       <li>Deserción pasadas 2 semanas: se debe cancelar la totalidad del crédito educativo</li>
                     </ul>
                   </div>

@@ -313,7 +313,7 @@ export default function LandingPage() {
                 </CardHeader>
                 <CardContent>
                   <p className="text-pretty">
-                    Si las cuotas NO se cancelan en los primeros 5 días del mes, se aplicará una sanción del 10% sobre el valor de cada cuota.
+                    Si una cuota NO se paga dentro de los 5 días hábiles (incluidos los sábados) siguientes a la fecha establecida en el plan de pagos, se aplicará una sanción del 10% sobre el valor de la cuota.
                   </p>
                 </CardContent>
               </Card>
@@ -883,7 +883,7 @@ export default function LandingPage() {
                   },
                   {
                     q: '¿Qué pasa si no pago una cuota a tiempo?',
-                    a: 'Si las cuotas no se cancelan en los primeros 5 días del mes, se aplica una sanción del 10% sobre el valor de la cuota en mora. Adicionalmente, el incumplimiento puede afectar futuros procesos de crédito.',
+                    a: 'Si la cuota no se paga dentro de los 5 días hábiles (incluidos los sábados) siguientes a la fecha establecida en el plan de pagos, se aplica una sanción del 10% sobre el valor de la cuota en mora. Adicionalmente, el incumplimiento puede afectar futuros procesos de crédito.',
                   },
                   {
                     q: '¿Cuánto tiempo tengo para firmar el pagaré una vez aprobado?',

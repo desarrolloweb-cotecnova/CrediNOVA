@@ -193,7 +193,7 @@ CrediNOVA
 - Valor de la cuota inicial a pagar
 - Tabla con plan de pagos completo: número de cuota, fecha límite de pago, valor de cuota
 - Instrucciones para generar recibo de pago en: www.recibo.appcotecnova.es
-- Recordatorio: si las cuotas NO se cancelan en los primeros 5 días, se aplica sanción del 10% sobre el valor de cada cuota
+- Recordatorio: si las cuotas NO se cancelan dentro de los 5 días hábiles (incluidos los sábados) siguientes a la fecha del plan de pagos, se aplica sanción del 10% sobre el valor de cada cuota
 - Política de deserción: si hay deserción pasadas 2 semanas, se debe cancelar la totalidad del crédito
 - Formulario para registrar pago de cuota inicial:
   - Número de recibo
@@ -375,7 +375,7 @@ CrediNOVA
 - Con tasa de interés
 
 **Sanciones:**
-- Si las cuotas NO se cancelan en los primeros 5 días: sanción del 10% sobre el valor de cada cuota
+- Si las cuotas NO se cancelan dentro de los 5 días hábiles (incluidos los sábados) siguientes a la fecha del plan de pagos: sanción del 10% sobre el valor de cada cuota
 - Deserción pasadas 2 semanas: cancelar totalidad del crédito
 
 ### 4.3 Validación Telefónica
