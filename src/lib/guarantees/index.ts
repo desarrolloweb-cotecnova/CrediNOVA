@@ -1,3 +1,4 @@
+import { COTECNOVA_LOGO_URL } from '@/lib/assets';
 import type { Application } from '@/types/application';
 import { buildGuaranteeData, buildGuaranteesDocument } from './document';
 
@@ -53,7 +54,7 @@ export async function downloadGuaranteesPdf(
   const url = (path: string) => new URL(path, window.location.origin).href;
 
   const definition = buildGuaranteesDocument(buildGuaranteeData(app, pagareNumber), {
-    membrete: url('/images/brand/cotecnova-membrete.png'),
+    membrete: url(COTECNOVA_LOGO_URL),
     credinova: url('/images/brand/credinova-pagare.png'),
   });
   const fonts = {

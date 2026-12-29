@@ -19,5 +19,5 @@ export const LOGO_ICON_URL = '/favicon.svg';
 /** Ícono en versión clara — para fondos verdes/oscuros (footer del landing). */
 export const LOGO_ICON_LIGHT_URL = '/images/brand/credinova-icon-light.svg';
 
-/** Logo institucional de COTECNOVA — usado en membretes de reportes/documentos. */
-export const COTECNOVA_LOGO_URL = '/images/brand/cotecnova-logo.svg';
+/** Logo institucional de COTECNOVA — usado en membretes de reportes, documentos y el PDF de garantías. */
+export const COTECNOVA_LOGO_URL = '/images/brand/cotecnova-membrete.png';

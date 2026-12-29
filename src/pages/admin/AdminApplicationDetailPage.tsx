@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { ArrowLeft, Loader2, CheckCircle, XCircle, AlertCircle, FileText, Ban, Shield, Download, Link as LinkIcon, GraduationCap, Pencil, Save, Copy, ClipboardCheck, FileSpreadsheet, Bell, Trash2, ShieldAlert, Sparkles, History } from 'lucide-react';
 import { toast } from 'sonner';
 import AdminLayout from '@/components/layouts/AdminLayout';
+import { COTECNOVA_LOGO_URL } from '@/lib/assets';
 import { getApplicationById, updateApplicationStatus, cancelApplication, saveZapSignLink, saveZapSignSendLink, saveAmortization, deleteApplication, updateApplicationData, requestDeletion, rejectDeletion, applySpecialPlan, reviewSpecialPlan, requestSingleDebtor, reviewSingleDebtor, removeSingleDebtor, getApplicationChangeLog, type ApplicationChange } from '@/services/applications';
 import { getAllUsers } from '@/services/users';
 import { notifyStatusChange, notifyRectorRequired } from '@/services/emailService';
@@ -3285,7 +3286,7 @@ function MatriculaDocument({ application, generatedAt }: MatriculaDocumentProps)
       {/* Encabezado: logo + datos institución */}
       <div className="flex items-center gap-6 border-b border-border pb-6">
         <img
-          src="/images/brand/cotecnova-logo.svg"
+          src={COTECNOVA_LOGO_URL}
           alt="Logo Cotecnova"
           className="h-20 w-auto object-contain shrink-0"
         />
