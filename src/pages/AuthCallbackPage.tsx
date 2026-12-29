@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { getMfaState } from '@/lib/mfa';
+import { getReturnPath } from '@/lib/return-path';
 import { markMfaSatisfied } from '@/components/auth/MfaGuard';
 import { MfaVerifyCard } from '@/components/auth/MfaVerifyCard';
 import { MfaEnrollCard } from '@/components/auth/MfaEnrollCard';
@@ -34,20 +35,20 @@ export default function AuthCallbackPage() {
         if (cancelled) return;
         if (s === 'ok') {
           markMfaSatisfied(user.id);
-          navigate('/admin/dashboard', { replace: true });
+          navigate(getReturnPath(), { replace: true });
         } else {
           setStep(s);
         }
       })
       .catch(() => {
-        if (!cancelled) navigate('/admin/dashboard', { replace: true });
+        if (!cancelled) navigate(getReturnPath(), { replace: true });
       });
     return () => { cancelled = true; };
   }, [user, profile, isActive, loading, navigate]);
 
   const goPanel = () => {
     markMfaSatisfied(user?.id ?? null);
-    navigate('/admin/dashboard', { replace: true });
+    navigate(getReturnPath(), { replace: true });
   };
 
   return (
