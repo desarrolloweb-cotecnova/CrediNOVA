@@ -3,6 +3,7 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 import AdminLayout from '@/components/layouts/AdminLayout';
+import { COTECNOVA_LOGO_URL } from '@/lib/assets';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -470,9 +471,9 @@ export default function AdminReportsPage() {
         <div className="print-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <img
-              src="/images/brand/cotecnova-logo.svg"
+              src={COTECNOVA_LOGO_URL}
               alt="Cotecnova"
-              style={{ height: '40px', width: 'auto' }}
+              style={{ height: '52px', width: 'auto' }}
             />
             <div>
               <h1>CrediNOVA – Reporte de Solicitudes</h1>

@@ -975,9 +975,6 @@ Puntos detectados al revisar el código, útiles para priorizar mejoras:
 
 **Funcionalidad**
 
-- **Falta `public/images/brand/cotecnova-logo.svg`:** el logo sale roto en la
-  autorización de matrícula, que se entrega al estudiante.
-
 - `OTPVerificationDialog` y `verify-otp` existen pero el formulario actual no los usa.
 - Cloudinary está configurado pero ninguna pantalla sube archivos.
 - ZapSign es manual (copiar y pegar enlaces); no hay webhook.
