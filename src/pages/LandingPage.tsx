@@ -34,7 +34,7 @@ const NAV_LINKS = [
 ];
 
 export default function LandingPage() {
-  const [creditStudyCost, setCreditStudyCost] = useState<number | null>(null);
+  const [creditStudyCost, setCreditStudyCost] = useState<{ year: number; amount: number } | null>(null);
   const [isLoadingCost, setIsLoadingCost] = useState(true);
   const [showStartDialog, setShowStartDialog] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -44,9 +44,10 @@ export default function LandingPage() {
     async function loadCreditStudyCost() {
       try {
         const costs = await getCreditStudyCosts();
-        const currentYearCost = costs.find(cost => cost.year === currentYear);
-        if (currentYearCost) {
-          setCreditStudyCost(currentYearCost.amount);
+        // Vienen ordenados por año descendente. Rige el año más reciente registrado:
+        // los créditos de fin de año ya aplican el valor del año siguiente.
+        if (costs.length > 0) {
+          setCreditStudyCost(costs[0]);
         }
       } catch (error) {
         console.error('Error al cargar el costo del estudio de crédito educativo:', error);
@@ -55,7 +56,7 @@ export default function LandingPage() {
       }
     }
     loadCreditStudyCost();
-  }, [currentYear]);
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -275,27 +276,27 @@ export default function LandingPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-lg text-balance">
                     <DollarSign className="h-5 w-5 text-orange-500" />
-                    Costo del Estudio de Crédito {currentYear}
+                    Costo del Estudio de Crédito {creditStudyCost?.year}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-pretty mb-2">
                     {creditStudyCost !== null ? (
                       <>
-                        El valor del estudio de crédito educativo para el año {currentYear} es de{' '}
+                        El valor del estudio de crédito educativo para el año {creditStudyCost.year} es de{' '}
                         <span className="font-semibold">
                           {new Intl.NumberFormat('es-CO', {
                             style: 'currency',
                             currency: 'COP',
                             minimumFractionDigits: 0,
-                          }).format(creditStudyCost)}
+                          }).format(creditStudyCost.amount)}
                         </span>
                         .
                       </>
                     ) : isLoadingCost ? (
                       'Cargando información del costo del estudio de crédito educativo...'
                     ) : (
-                      `El valor para el año ${currentYear} no está disponible en este momento. Consúltalo con la oficina de crédito educativo.`
+                      'El valor no está disponible en este momento. Consúltalo con la oficina de crédito educativo.'
                     )}
                   </p>
                   <p className="text-sm text-muted-foreground text-pretty">
