@@ -44,10 +44,13 @@ export default function StudentSection({ form }: StudentSectionProps) {
     loadPrograms();
   }, [form]);
 
+  // Los conceptos de grado se registran como programas con un prefijo en el nombre
   const isDegreeOption = (program: AcademicProgram) => program.name.startsWith('Opción de grado');
+  const isDegreeFee = (program: AcademicProgram) => program.name.startsWith('Derechos de grado');
   const programGroups = [
-    { label: 'Programas', items: programs.filter((p) => !isDegreeOption(p)) },
+    { label: 'Programas', items: programs.filter((p) => !isDegreeOption(p) && !isDegreeFee(p)) },
     { label: 'Opciones de grado', items: programs.filter(isDegreeOption) },
+    { label: 'Derechos de grado', items: programs.filter(isDegreeFee) },
   ].filter((group) => group.items.length > 0);
 
   const handleProgramChange = (programName: string) => {
@@ -247,7 +250,7 @@ export default function StudentSection({ form }: StudentSectionProps) {
           name="studentProgram"
           render={({ field }) => (
             <FormItem className="min-w-0">
-              <FormLabel>Programa u Opción de Grado a Financiar *</FormLabel>
+              <FormLabel>Programa o Concepto a Financiar *</FormLabel>
               <Select onValueChange={handleProgramChange} value={field.value ?? ''} disabled={loadingPrograms}>
                 <FormControl>
                   <SelectTrigger className="[&>span]:truncate">

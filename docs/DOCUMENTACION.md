@@ -800,7 +800,7 @@ auditoría).
 | 00038 | Cierre del acceso público directo a `applications` y `otps`, y del autoregistro en `internal_users`. **Va después de publicar el frontend** (ver [§18](#18-despliegue-y-operación)). |
 | 00039 | Solo el personal interno activo modifica programas, matrículas y costos; cierre de `payment_plans` y `phone_validations`. |
 | 00040 | Novedad *un solo deudor*. **Va antes de publicar el frontend** que la usa. |
-| 00041 | Valores de matrícula 2027, programas nuevos y opciones de grado. |
+| 00041 | Valores de matrícula 2027, programas nuevos, opciones y derechos de grado. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
