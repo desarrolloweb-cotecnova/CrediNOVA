@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { LOGO_URL } from '@/lib/assets';
+import { getReturnPath, saveReturnPath } from '@/lib/return-path';
 import { SESSION_EXPIRED_PARAM, SESSION_MAX_HOURS } from '@/lib/session-policy';
 
 /** Logo de Google (multicolor) para el botón de inicio de sesión. */
@@ -22,9 +23,11 @@ function GoogleGlyph() {
 
 export default function AdminLoginPage() {
   const [googleLoading, setGoogleLoading] = useState(false);
-  const { signInWithGoogle, user, loading: authLoading } = useAuth();
+  const { signInWithGoogle, user, isActive, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  /** Página del panel que se intentó abrir sin sesión (p. ej. un enlace del correo) */
+  const requestedPath = (useLocation().state as { from?: { pathname?: string } } | null)?.from?.pathname;
 
   // Avisos por parámetros de URL (cuenta inactiva o dominio no permitido).
   useEffect(() => {
@@ -43,16 +46,18 @@ export default function AdminLoginPage() {
     }
   }, [searchParams]);
 
-  // Si ya hay sesión, ir al panel (el flujo de MFA se resuelve en /auth/callback
-  // y en el guard de rutas protegidas).
+  // Si ya hay sesión con cuenta activa, ir a la página pedida (el flujo de MFA se
+  // resuelve en /auth/callback y en el guard de rutas protegidas).
   useEffect(() => {
-    if (user && !authLoading) {
-      navigate('/admin/dashboard', { replace: true });
+    if (user && isActive && !authLoading) {
+      saveReturnPath(requestedPath);
+      navigate(getReturnPath(), { replace: true });
     }
-  }, [user, authLoading, navigate]);
+  }, [user, isActive, authLoading, requestedPath, navigate]);
 
   const handleGoogleSignIn = async () => {
     setGoogleLoading(true);
+    saveReturnPath(requestedPath);
     const { error } = await signInWithGoogle();
     if (error) {
       toast.error('No se pudo iniciar sesión con Google. Intenta de nuevo.');

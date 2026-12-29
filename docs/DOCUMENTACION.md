@@ -975,12 +975,6 @@ Puntos detectados al revisar el código, útiles para priorizar mejoras:
 
 **Funcionalidad**
 
-- **Recargar o abrir un enlace directo del panel lleva al dashboard.** Reproducido
-  en local con todas las páginas internas probadas: la app pasa por
-  `/admin/login?inactivo=1` y de ahí al dashboard. Causa probable: en
-  `AuthContext.tsx`, un segundo evento de sesión del mismo usuario pone
-  `loading = false` antes de que cargue el perfil. Afecta, por ejemplo, el enlace a
-  la solicitud que recibe el Rector por correo.
 - **Falta `public/images/brand/cotecnova-logo.svg`:** el logo sale roto en la
   autorización de matrícula, que se entrega al estudiante.
 

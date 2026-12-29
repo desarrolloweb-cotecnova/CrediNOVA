@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { MfaGuard } from '@/components/auth/MfaGuard';
+import { clearReturnPath } from '@/lib/return-path';
 
 interface Props {
   children: React.ReactNode;
@@ -19,6 +21,12 @@ interface Props {
 export default function AdminProtectedRoute({ children }: Props) {
   const { user, profile, isActive, loading } = useAuth();
   const location = useLocation();
+  const hasAccess = !loading && !!user && !!profile && isActive;
+
+  // Ya se llegó al panel: el destino guardado antes del login no se reutiliza
+  useEffect(() => {
+    if (hasAccess) clearReturnPath();
+  }, [hasAccess]);
 
   if (loading) {
     return (

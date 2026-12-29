@@ -3,6 +3,7 @@ import { supabase } from '@/db/supabase';
 import type { User } from '@supabase/supabase-js';
 import type { InternalUser, UserRole } from '@/types/application';
 import { setCurrentUser } from '@/services/auth';
+import { saveReturnPath } from '@/lib/return-path';
 import { toast } from 'sonner';
 import { useSessionExpiry } from '@/hooks/use-session-expiry';
 import {
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     expiringRef.current = true;
 
     currentUserIdRef.current = null;
+    saveReturnPath(window.location.pathname);
     clearStoredStart();
     syncCurrentUserCache(null);
     await supabase.auth.signOut();
@@ -142,7 +144,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // Ignorar disparos duplicados para el mismo usuario.
       if (newId === currentUserIdRef.current) {
-        if (loading) setLoading(false);
+        // Con sesión, `loading` termina cuando carga el perfil (más abajo). Darlo
+        // por terminado aquí hacía ver la cuenta como inactiva por un instante, y
+        // los enlaces directos acababan en el Panel.
+        if (!newId) setLoading(false);
         return;
       }
       currentUserIdRef.current = newId;
