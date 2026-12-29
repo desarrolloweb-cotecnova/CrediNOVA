@@ -89,7 +89,7 @@ export default function CreditStudyCostsPage() {
           <Card>
             <CardHeader>
               <CardTitle>Costos Registrados</CardTitle>
-              <CardDescription>Lista de valores del estudio de crédito educativo por año</CardDescription>
+              <CardDescription>Valores del estudio de crédito educativo por año. La página de inicio muestra el del año más reciente.</CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (

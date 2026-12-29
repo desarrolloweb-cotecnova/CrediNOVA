@@ -624,7 +624,8 @@ borradores nunca se incluyen, aunque se marque ese filtro.
 
 ### 9.6 Configuración
 
-**Costos de Estudio.** Valor del estudio de crédito por año.
+**Costos de Estudio.** Valor del estudio de crédito por año. El landing muestra el del
+año más reciente registrado, así que al crear el del año siguiente empieza a regir de inmediato.
 
 ![Costos de estudio](./capturas/17-costos-estudio.png)
 
