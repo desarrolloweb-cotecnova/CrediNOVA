@@ -143,7 +143,7 @@ CrediNOVA/
 │   ├── services/                 # Acceso a datos (Supabase) y correo
 │   └── types/application.ts      # Tipos del dominio
 ├── supabase/
-│   ├── migrations/               # 00001 … 00041 (aplicar en orden)
+│   ├── migrations/               # 00001 … 00042 (aplicar en orden)
 │   ├── functions/                # 9 Edge Functions (Deno)
 │   ├── schema.sql                # Volcado del esquema (anterior a la migración 00035)
 │   ├── config.toml               # Config mínima de Auth
@@ -475,6 +475,14 @@ están las 10 solicitudes más recientes; el código abre el detalle.
 El menú lateral lleva a *Solicitudes*, *Reportes* y *Configuración*. El gestor
 ve lo mismo, menos *Usuarios y Permisos*.
 
+**Ayuda y anuncios.** En la cabecera, junto al perfil:
+
+- **Ayuda (?)** explica qué contiene la página actual y qué se puede hacer en ella.
+  Los textos están en `src/lib/page-help.ts`; si una página cambia, se actualizan ahí.
+- **Anuncios (campana)** muestra los avisos del sistema y cuántos no se han visto (se
+  recuerda por usuario en cada navegador). Administrador y rector los publican,
+  editan y eliminan; pueden llevar una fecha límite, después de la cual solo ellos los ven.
+
 **Solicitudes** (`/admin/solicitudes`). Se busca por código, nombre o cédula y se
 filtra por estado; cada pestaña muestra su cantidad. *Requiere Rector* reúne las
 que esperan su decisión. *Ver* abre el detalle.
@@ -749,6 +757,7 @@ auditoría).
 | `internal_users` | Perfil del personal: `email`, `full_name`, `role`, `is_active`. `id` = `auth.users.id`. |
 | `academic_programs` | Programas y valor de matrícula; `is_active` controla si aparecen en el formulario. |
 | `credit_study_costs` | Valor del estudio de crédito por año. |
+| `system_announcements` | Anuncios de la campana del panel. |
 | `otps` | Códigos OTP por correo (15 min de vigencia). |
 | `payment_plans`, `phone_validations`, `application_history`, `audit_logs` | Tablas heredadas del diseño inicial; el flujo actual casi no las usa (la amortización vive en `applications.amortization_schedule`, JSONB). |
 
@@ -801,6 +810,7 @@ auditoría).
 | 00039 | Solo el personal interno activo modifica programas, matrículas y costos; cierre de `payment_plans` y `phone_validations`. |
 | 00040 | Novedad *un solo deudor*. **Va antes de publicar el frontend** que la usa. |
 | 00041 | Valores de matrícula 2027, programas nuevos, opciones y derechos de grado. |
+| 00042 | Anuncios del sistema. |
 
 > Hay números repetidos (`00009`, `00014`, `00015`, `00016`) con nombres
 > distintos; el orden real lo da el nombre completo del archivo.
@@ -906,6 +916,7 @@ funciones devuelven `{ success, data?, error? }` y registran el error en consola
 | `emailService.ts` | `notifyDraftSaved`, `notifyApplicationSubmitted`, `notifyStatusChange`, `notifyRectorRequired`. |
 | `users.ts` | `getAllUsers`, `createUser`, `updateUser`, `deleteUser`, `isAdministrator`. |
 | `config.ts` | CRUD de `credit_study_costs` y `academic_programs`. |
+| `announcements.ts` | CRUD de `system_announcements`. |
 | `auth.ts` | Funciones heredadas de login con contraseña; hoy se usan sobre todo `getCurrentUserSync` / `setCurrentUser` (caché del perfil). |
 
 Utilidades en `src/lib/`: `currency.ts` (formato COP sin decimales), `date.ts`
