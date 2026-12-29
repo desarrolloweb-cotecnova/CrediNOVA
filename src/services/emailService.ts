@@ -194,8 +194,9 @@ export async function notifyStatusChange(
     recipientRole: 'estudiante',
   });
 
-  // Enviar al deudor solidario solo cuando recipients es 'both'
-  if (recipients === 'both' && application.cosignerEmail) {
+  // Enviar al deudor solidario solo cuando recipients es 'both' y existe uno
+  // (con un solo deudor autorizado, esos datos son los del mismo estudiante)
+  if (recipients === 'both' && application.cosignerEmail && application.singleDebtorStatus !== 'aprobado_rector') {
     await sendEmail({
       ...commonParams,
       to: application.cosignerEmail,

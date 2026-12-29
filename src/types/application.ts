@@ -31,6 +31,7 @@ export type CreditPlan = '50/50' | '20/80' | 'especial';
 
 /** Estado de aprobación del Plan Especial (uso interno) */
 export type SpecialPlanStatus = 'pendiente_rector' | 'aprobado_rector' | 'rechazado_rector';
+export type SingleDebtorStatus = 'pendiente_rector' | 'aprobado_rector' | 'rechazado_rector';
 
 export type UserRole = 'admin' | 'gestor' | 'rector';
 
@@ -299,6 +300,15 @@ export interface Application {
   specialPlanReviewedBy?: string | null;
   specialPlanReviewedAt?: string | null;
   specialPlanReviewNotes?: string | null;
+
+  // Novedad "un solo deudor" (la solicita el personal interno, decide el Rector)
+  singleDebtorStatus?: SingleDebtorStatus | null;
+  singleDebtorJustification?: string | null;
+  singleDebtorRequestedBy?: string | null;
+  singleDebtorRequestedAt?: string | null;
+  singleDebtorReviewedBy?: string | null;
+  singleDebtorReviewedAt?: string | null;
+  singleDebtorReviewNotes?: string | null;
 
   createdAt: string;
   updatedAt: string;
