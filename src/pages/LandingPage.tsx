@@ -367,7 +367,7 @@ export default function LandingPage() {
                     <div>
                       <p className="font-medium mb-1">Valcredit</p>
                       <a 
-                        href="https://cotecnova.edu.co/index.php/credito-educativo/#tab-id-3" 
+                        href="https://cotecnova.edu.co/financiacion" 
                         target="_blank" 
                         rel="noopener noreferrer"
                         className="text-sm text-primary hover:underline"
@@ -378,7 +378,7 @@ export default function LandingPage() {
                     <div>
                       <p className="font-medium mb-1">ICETEX</p>
                       <a 
-                        href="https://cotecnova.edu.co/index.php/credito-educativo/#tab-id-4" 
+                        href="https://cotecnova.edu.co/financiacion" 
                         target="_blank" 
                         rel="noopener noreferrer"
                         className="text-sm text-primary hover:underline"
